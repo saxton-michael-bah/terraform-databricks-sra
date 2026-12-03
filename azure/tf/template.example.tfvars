@@ -17,7 +17,40 @@ workspace_vnet = {
 # Optional: Disable customer-managed keys if needed (defaults to enabled)
 # cmk_enabled = false
 
-# Optional: Enhanced security compliance
+# Key Vault access for the Terraform runner. The CMK key vault denies public network access by default, and Terraform
+# creates keys through the vault's data plane. If Terraform runs outside the hub VNet (e.g. a laptop or hosted CI
+# runner), list its public IPs for the initial deployment, then remove them once a runner inside the hub VNet exists.
+# key_vault_allowed_ip_ranges = ["203.0.113.10"]
+
+# Optional: Premium firewall adds IDPS (enabled in Deny mode) and TLS inspection
+# hub_firewall_sku = "Premium"
+
+# Optional: Diagnostic logging. SRA creates a Log Analytics workspace in the hub; set this to use an existing one.
+# existing_log_analytics_workspace_id = "/subscriptions/.../resourceGroups/.../providers/Microsoft.OperationalInsights/workspaces/..."
+# log_analytics_retention_days        = 365
+
+# Optional: Security alerts (firewall threat intel/IDPS, Key Vault access denied, deletion of security resources)
+# alert_email_addresses = ["security-team@example.com"]
+
+# Optional: Resilience and protection. Defaults shown.
+# hub_firewall_availability_zones = ["1", "2", "3"]  # [] in regions without availability zones
+# storage_replication_type        = "GZRS"           # "GRS" in regions without availability zones
+# resource_locks_enabled          = true
+
+# Optional: VNet flow logs (on by default). Set network_watcher.create = true if Azure does not create Network Watchers
+# automatically in your subscription.
+# flow_logs = {
+#   retention_days            = 365
+#   traffic_analytics_enabled = true
+# }
+
+# Optional: Subscription-wide baseline (Activity Log export, Defender for Cloud plans, NIST SP 800-53 Rev. 5 audit policy)
+# subscription_baseline = {
+#   enabled = true
+# }
+
+# Optional: Enhanced security compliance. Recommended for NIST 800-53 / FedRAMP workloads: enable the compliance
+# security profile with the standards that match your authorization (see the Databricks security profile docs).
 # workspace_security_compliance = {
 #   compliance_security_profile_enabled   = true
 #   compliance_security_profile_standards = ["HIPAA"]

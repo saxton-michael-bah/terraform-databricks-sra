@@ -101,6 +101,10 @@ module "spoke_catalog" {
   ncc_id       = module.spoke_workspace.ncc_id
   ncc_name     = module.spoke_workspace.ncc_name
 
+  cmk                              = local.uc_storage_cmk
+  soft_delete_retention_days       = var.storage_soft_delete_retention_days
+  storage_account_replication_type = var.storage_replication_type
+
   force_destroy = var.catalog_force_destroy
 }
 # ---------------

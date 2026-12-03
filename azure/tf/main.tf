@@ -2,6 +2,13 @@ locals {
   cmk_keyvault_id             = var.cmk_enabled ? (var.create_hub ? module.hub[0].key_vault_id : var.existing_cmk_ids.key_vault_id) : null
   cmk_managed_disk_key_id     = var.cmk_enabled ? (var.create_hub ? module.hub[0].managed_disk_key_id : var.existing_cmk_ids.managed_disk_key_id) : null
   cmk_managed_services_key_id = var.cmk_enabled ? (var.create_hub ? module.hub[0].managed_services_key_id : var.existing_cmk_ids.managed_services_key_id) : null
+
+  # Unity Catalog storage CMK. enabled is known at plan time even though the key ID may not be.
+  uc_storage_cmk = {
+    enabled      = var.cmk_enabled && (var.create_hub || try(var.existing_cmk_ids.uc_storage_key_id, null) != null)
+    key_vault_id = local.cmk_keyvault_id
+    key_id       = var.cmk_enabled ? (var.create_hub ? module.hub[0].uc_storage_key_id : try(var.existing_cmk_ids.uc_storage_key_id, null)) : null
+  }
 }
 
 resource "azurerm_resource_group" "hub" {
@@ -24,19 +31,25 @@ module "hub" {
   private_dns_zone_names   = local.private_dns_zone_names
 
   # Account configuration
-  databricks_account_id    = var.databricks_account_id
-  hub_allowed_urls         = var.hub_allowed_urls
-  location                 = var.location
-  public_repos             = var.allowed_fqdns
-  resource_suffix          = var.hub_resource_suffix
-  is_kms_enabled           = var.cmk_enabled
-  is_firewall_enabled      = true
-  client_config            = data.azurerm_client_config.current
-  databricks_app_reg       = data.azuread_service_principal.this
-  is_unity_catalog_enabled = true
-  tags                     = var.tags
-  resource_group_name      = azurerm_resource_group.hub[0].name
-  force_destroy            = var.metastore_force_destroy
+  databricks_account_id       = var.databricks_account_id
+  hub_allowed_urls            = var.hub_allowed_urls
+  location                    = var.location
+  public_repos                = var.allowed_fqdns
+  resource_suffix             = var.hub_resource_suffix
+  is_kms_enabled              = var.cmk_enabled
+  key_vault_allowed_ip_ranges = var.key_vault_allowed_ip_ranges
+  key_rotation_period         = var.cmk_rotation_period
+  is_firewall_enabled         = true
+  firewall_sku                = var.hub_firewall_sku
+  firewall_availability_zones = var.hub_firewall_availability_zones
+  flow_log_storage_enabled    = var.flow_logs.enabled
+  storage_replication_type    = var.storage_replication_type
+  client_config               = data.azurerm_client_config.current
+  databricks_app_reg          = data.azuread_service_principal.this
+  is_unity_catalog_enabled    = true
+  tags                        = var.tags
+  resource_group_name         = azurerm_resource_group.hub[0].name
+  force_destroy               = var.metastore_force_destroy
 
   # Context-based ingress control
   network_policy_ingress         = local.network_policy_ingress
@@ -103,6 +116,10 @@ module "hub_catalog" {
   metastore_id = module.hub[0].metastore_id
   ncc_id       = module.hub[0].ncc_id
   ncc_name     = module.hub[0].ncc_name
+
+  cmk                              = local.uc_storage_cmk
+  soft_delete_retention_days       = var.storage_soft_delete_retention_days
+  storage_account_replication_type = var.storage_replication_type
 
   force_destroy = var.sat_force_destroy
 }

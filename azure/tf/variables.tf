@@ -208,8 +208,9 @@ variable "existing_cmk_ids" {
     key_vault_id            = string
     managed_disk_key_id     = string
     managed_services_key_id = string
+    uc_storage_key_id       = optional(string)
   })
-  description = "(Optional) Existing CMK IDs - required when create_hub is false and cmk_enabled is true. The key vault must use the Azure RBAC permission model: SRA grants each spoke workspace access to the keys with role assignments, which vaults using access policies ignore."
+  description = "(Optional) Existing CMK IDs - required when create_hub is false and cmk_enabled is true. The key vault must use the Azure RBAC permission model: SRA grants each spoke workspace access to the keys with role assignments, which vaults using access policies ignore. uc_storage_key_id is optional; when set (preferably versionless), the Unity Catalog storage account is encrypted with it."
   default     = null
 
   validation {
@@ -413,4 +414,123 @@ variable "create_service_direct_private_endpoint" {
     condition     = !var.create_service_direct_private_endpoint || var.azure_environment == "usgovernment" || contains(local.service_direct_regions, var.location)
     error_message = "Service Direct private endpoints are not available in this location. See the supported regions at https://learn.microsoft.com/en-us/azure/databricks/resources/ip-domain-region#service-direct-resource-ids"
   }
+}
+
+# ------------------------------------------------------------------
+# Security hardening
+variable "hub_firewall_sku" {
+  type        = string
+  description = "(Optional) SKU tier of the hub Azure Firewall: Basic, Standard, or Premium. Premium adds IDPS (enabled in Deny mode) and TLS inspection, which NIST SI-4 and most regulated baselines expect."
+  default     = "Standard"
+
+  validation {
+    condition     = contains(["Basic", "Standard", "Premium"], var.hub_firewall_sku)
+    error_message = "hub_firewall_sku must be one of Basic, Standard, or Premium."
+  }
+}
+
+variable "key_vault_allowed_ip_ranges" {
+  type        = list(string)
+  description = "(Optional) Public IPs or CIDRs allowed through the hub CMK key vault firewall. Terraform creates keys through the vault's data plane, so a runner outside the hub VNet must be listed here for the initial deployment. When empty (recommended once a private runner exists), public network access to the vault is disabled."
+  default     = []
+}
+
+variable "cmk_rotation_period" {
+  type        = string
+  description = "(Optional) ISO 8601 duration after which the hub customer-managed keys automatically rotate to a new version"
+  default     = "P365D"
+}
+
+variable "existing_log_analytics_workspace_id" {
+  type        = string
+  description = "(Optional) Log Analytics workspace that receives diagnostic logs. Required for diagnostic logging when create_hub is false; when create_hub is true, SRA creates one in the hub unless this is set."
+  default     = null
+}
+
+variable "log_analytics_retention_days" {
+  type        = number
+  description = "(Optional) Retention in days for the Log Analytics workspace that SRA creates in the hub. Defaults to one year (OMB M-21-31 active storage)."
+  default     = 365
+}
+
+variable "storage_soft_delete_retention_days" {
+  type        = number
+  description = "(Optional) Days that deleted blobs and containers in the Unity Catalog storage accounts are kept before permanent deletion"
+  default     = 30
+}
+
+variable "hub_firewall_availability_zones" {
+  type        = list(string)
+  description = "(Optional) Availability zones for the hub Azure Firewall and its public IP. Set to [] in regions without availability zones."
+  default     = ["1", "2", "3"]
+}
+
+variable "storage_replication_type" {
+  type        = string
+  description = "(Optional) Replication for the Unity Catalog and flow-log storage accounts. GZRS survives a zone and a region outage; use GRS in regions without availability zones."
+  default     = "GZRS"
+  validation {
+    condition     = contains(["LRS", "ZRS", "GRS", "GZRS", "RAGRS", "RAGZRS"], var.storage_replication_type)
+    error_message = "storage_replication_type must be one of LRS, ZRS, GRS, GZRS, RAGRS or RAGZRS."
+  }
+}
+
+variable "resource_locks_enabled" {
+  type        = bool
+  description = "(Optional) Add CanNotDelete locks to the Key Vault, firewall, firewall policy, Log Analytics workspace and storage accounts. Terraform removes them before destroying; they block deletion from outside Terraform."
+  default     = true
+}
+
+variable "flow_logs" {
+  type = object({
+    enabled                   = optional(bool, true)
+    retention_days            = optional(number, 365)
+    traffic_analytics_enabled = optional(bool, false)
+    network_watcher = optional(object({
+      name                = optional(string)
+      resource_group_name = optional(string, "NetworkWatcherRG")
+      create              = optional(bool, false)
+    }), {})
+  })
+  description = <<-EOT
+    (Optional) Virtual network flow logs for the hub and workspace VNets.
+    - retention_days: days to keep flow logs in storage (0 keeps them forever).
+    - traffic_analytics_enabled: also send processed flows to the Log Analytics workspace every 10 minutes.
+    - network_watcher: the regional Network Watcher. Azure normally creates NetworkWatcher_<location> in NetworkWatcherRG
+      the first time a VNet is created in a region. Set create = true if your organization disables that; the watcher is
+      then created in the hub (or workspace) resource group. There can only be one per region per subscription.
+  EOT
+  default     = {}
+  validation {
+    condition     = var.flow_logs.retention_days >= 0 && var.flow_logs.retention_days <= 365
+    error_message = "flow_logs.retention_days must be between 0 and 365."
+  }
+}
+
+variable "existing_flow_log_storage_account_id" {
+  type        = string
+  description = "(Optional) Storage account for flow logs when create_hub is false. Must be in the same region as the VNets. Without it, flow logs are not created for a BYO hub."
+  default     = null
+}
+
+variable "alert_email_addresses" {
+  type        = list(string)
+  description = "(Optional) Email addresses notified of security alerts (firewall threat intelligence and IDPS hits, Key Vault access denials, and deletion or change of security resources). No alerts are created when empty."
+  default     = []
+}
+
+variable "subscription_baseline" {
+  type = object({
+    enabled        = optional(bool, false)
+    defender_plans = optional(list(string), ["StorageAccounts", "KeyVaults", "Arm", "CloudPosture"])
+    nist_policy    = optional(bool, true)
+  })
+  description = <<-EOT
+    (Optional) Subscription-wide controls. Off by default, because they affect every resource in the subscription and
+    are often owned by a platform team. When enabled:
+    - The subscription Activity Log is sent to the Log Analytics workspace.
+    - The listed Microsoft Defender for Cloud plans are set to the Standard (paid) tier.
+    - nist_policy: the built-in NIST SP 800-53 Rev. 5 initiative is assigned in audit-only mode (nothing is blocked).
+  EOT
+  default     = {}
 }

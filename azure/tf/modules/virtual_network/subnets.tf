@@ -62,6 +62,7 @@ resource "azurerm_subnet" "privatelink" {
 
 # Create any extra subnets
 resource "azurerm_subnet" "extra" {
+  #checkov:skip=CKV2_AZURE_31:Extra subnets host Azure-managed services such as AzureFirewallSubnet, which does not allow an NSG
   for_each = var.extra_subnets
 
   name                 = each.value.name

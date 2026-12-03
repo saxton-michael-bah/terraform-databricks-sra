@@ -1,0 +1,8 @@
+# Checkov configuration for the Azure SRA. Run from azure/tf: checkov -d . --config-file .checkov.yaml
+framework:
+  - terraform
+download-external-modules: false
+skip-check:
+  # Module sources are Terraform Registry modules pinned with version constraints. Commit-hash pinning applies only to
+  # modules sourced directly from git.
+  - CKV_TF_1

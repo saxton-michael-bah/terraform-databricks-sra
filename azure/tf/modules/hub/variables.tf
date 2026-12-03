@@ -121,3 +121,33 @@ variable "is_service_direct_enabled" {
   description = "(Optional) Create and register a Service Direct private endpoint (inbound Private Link for performance-intensive services) in the hub privatelink subnet"
   default     = false
 }
+
+variable "key_vault_allowed_ip_ranges" {
+  type        = list(string)
+  description = "(Optional) Public IPs or CIDRs allowed through the CMK key vault firewall, typically the Terraform runner during the initial deployment. When empty, public network access to the vault is disabled and it is reachable only through its private endpoint and by Azure trusted services."
+  default     = []
+}
+
+variable "key_rotation_period" {
+  type        = string
+  description = "(Optional) ISO 8601 duration after which the customer-managed keys automatically rotate to a new version"
+  default     = "P365D"
+}
+
+variable "firewall_availability_zones" {
+  type        = list(string)
+  description = "(Optional) Availability zones for the Azure Firewall and its public IP. Use [] in regions without availability zones."
+  default     = ["1", "2", "3"]
+}
+
+variable "flow_log_storage_enabled" {
+  type        = bool
+  description = "(Optional) Create a storage account for virtual network flow logs"
+  default     = true
+}
+
+variable "storage_replication_type" {
+  type        = string
+  description = "(Optional) Replication for the flow-log storage account"
+  default     = "GZRS"
+}

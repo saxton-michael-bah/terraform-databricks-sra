@@ -1,7 +1,9 @@
 provider "azurerm" {
   features {}
-  environment     = var.azure_environment
-  subscription_id = var.subscription_id
+  # Storage accounts disable Shared Key, so any storage data-plane call must use Microsoft Entra ID.
+  storage_use_azuread = true
+  environment         = var.azure_environment
+  subscription_id     = var.subscription_id
 }
 
 provider "azapi" {

@@ -54,8 +54,10 @@ resource "azurerm_public_ip" "this" {
   location            = var.location
   resource_group_name = var.resource_group_name
   allocation_method   = "Static"
-  sku                 = var.firewall_sku
-  tags                = var.tags
+  # Public IPs only come in Basic and Standard, and Azure Firewall (every tier) requires Standard.
+  sku   = "Standard"
+  zones = var.firewall_availability_zones
+  tags  = var.tags
 }
 
 # Define a firewall policy resource
@@ -65,7 +67,20 @@ resource "azurerm_firewall_policy" "this" {
   name                = module.naming.firewall_policy.name_unique
   resource_group_name = var.resource_group_name
   location            = var.location
-  tags                = var.tags
+  sku                 = var.firewall_sku
+
+  # Block traffic to and from known-malicious IPs and domains instead of only alerting. The Basic SKU supports Alert only.
+  threat_intelligence_mode = var.firewall_sku == "Basic" ? "Alert" : "Deny"
+
+  # IDPS is only available on the Premium SKU.
+  dynamic "intrusion_detection" {
+    for_each = var.firewall_sku == "Premium" ? [1] : []
+    content {
+      mode = "Deny"
+    }
+  }
+
+  tags = var.tags
 }
 
 # Look up the regional service tags used by the network rules below. The tag names come from Azure's service tags API
@@ -146,6 +161,7 @@ resource "azurerm_firewall_policy_rule_collection_group" "this" {
 
 # Define a firewall resource
 resource "azurerm_firewall" "this" {
+  #checkov:skip=CKV_AZURE_216:Threat intelligence is set to Deny on the attached firewall policy, which governs the firewall
   count = var.is_firewall_enabled ? 1 : 0
 
   name                = module.naming.firewall.name
@@ -154,7 +170,7 @@ resource "azurerm_firewall" "this" {
   sku_name            = "AZFW_VNet"
   sku_tier            = var.firewall_sku
   firewall_policy_id  = azurerm_firewall_policy.this[0].id
-
+  zones               = var.firewall_availability_zones
 
   # Define IP configuration for the firewall
   ip_configuration {

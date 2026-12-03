@@ -26,7 +26,19 @@ existing_cmk_ids = {
   key_vault_id            = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-example-hub/providers/Microsoft.KeyVault/vaults/kv-example-hub"
   managed_disk_key_id     = "https://example-keyvault.vault.azure.net/keys/example/fdf067c93bbb4b22bff4d8b7a9a56217"
   managed_services_key_id = "https://example-keyvault.vault.azure.net/keys/example/fdf067c93bbb4b22bff4d8b7a9a56217"
+  # Optional: encrypt the Unity Catalog storage account with this key. Use a versionless ID to follow key rotation.
+  # uc_storage_key_id = "https://example-keyvault.vault.azure.net/keys/example-uc-storage"
 }
+
+# Optional: Send diagnostic logs (workspace, UC storage, NSG) to an existing Log Analytics workspace
+# existing_log_analytics_workspace_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-example-hub/providers/Microsoft.OperationalInsights/workspaces/log-example-hub"
+
+# Optional: VNet flow logs for the workspace VNet. Needs a storage account in the same region; Network Watcher writes
+# to it with the account key, so it must allow Shared Key and trusted Azure services.
+# existing_flow_log_storage_account_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-example-hub/providers/Microsoft.Storage/storageAccounts/stexampleflowlogs"
+
+# Optional: Activity log alerts on the workspace resource group
+# alert_email_addresses = ["security-team@example.com"]
 
 # Existing hub VNET details (for spoke network peering)
 existing_hub_vnet = {

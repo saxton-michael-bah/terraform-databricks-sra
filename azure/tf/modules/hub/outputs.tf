@@ -56,6 +56,9 @@ output "managed_disk_key_id" {
 output "managed_services_key_id" {
   value       = length(azurerm_key_vault_key.managed_services) > 0 ? azurerm_key_vault_key.managed_services[0].id : null
   description = "The ID of the Key Vault key used for managed services, if available. Returns null if not created."
+
+  # Workspaces using this key must wait until the AzureDatabricks application's key-scoped role is effective.
+  depends_on = [time_sleep.key_vault_databricks_rbac]
 }
 
 # Network outputs - exposing internal hub_network module outputs
@@ -107,4 +110,24 @@ output "key_vault_rbac" {
       databricks = azurerm_role_assignment.key_vault_databricks[0].role_definition_name
     }
   } : null
+}
+
+output "uc_storage_key_id" {
+  value       = length(azurerm_key_vault_key.uc_storage) > 0 ? azurerm_key_vault_key.uc_storage[0].versionless_id : null
+  description = "Versionless ID of the Key Vault key used for the Unity Catalog storage accounts, so storage follows automatic rotation. Null when CMK is disabled."
+}
+
+output "firewall_id" {
+  description = "Azure Firewall ID, or null when the firewall is not created"
+  value       = length(azurerm_firewall.this) > 0 ? azurerm_firewall.this[0].id : null
+}
+
+output "network_security_group_id" {
+  description = "Hub network security group ID"
+  value       = module.hub_network.network_security_group_id
+}
+
+output "flow_log_storage_account_id" {
+  description = "ID of the storage account for virtual network flow logs, or null when it is not created"
+  value       = length(azurerm_storage_account.flow_logs) > 0 ? azurerm_storage_account.flow_logs[0].id : null
 }

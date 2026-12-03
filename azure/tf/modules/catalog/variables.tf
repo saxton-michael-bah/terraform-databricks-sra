@@ -93,3 +93,19 @@ variable "is_default_namespace" {
   description = "If true, sets this catalog as the default namespace for the workspace"
   default     = false
 }
+
+variable "soft_delete_retention_days" {
+  type        = number
+  description = "(Optional) Days that deleted blobs and containers are kept before they are permanently removed"
+  default     = 30
+}
+
+variable "cmk" {
+  type = object({
+    enabled      = bool
+    key_vault_id = optional(string)
+    key_id       = optional(string)
+  })
+  description = "(Optional) Customer-managed key for the storage account. enabled must be known at plan time; key_id should be versionless so the account follows key rotation. The key vault must use the Azure RBAC permission model."
+  default     = { enabled = false }
+}

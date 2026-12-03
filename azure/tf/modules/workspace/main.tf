@@ -25,15 +25,16 @@ resource "azurerm_databricks_workspace" "this" {
   location                    = var.location
   sku                         = "premium"
 
-  # managed_disk_cmk_rotation_to_latest_version_enabled = var.is_kms_enabled ? true : false
-  managed_disk_cmk_key_vault_key_id     = var.is_kms_enabled ? var.managed_disk_key_id : null
-  managed_services_cmk_key_vault_key_id = var.is_kms_enabled ? var.managed_services_key_id : null
-  customer_managed_key_enabled          = var.is_kms_enabled
-  infrastructure_encryption_enabled     = var.is_kms_enabled
-  public_network_access_enabled         = !var.is_frontend_private_link_enabled
-  network_security_group_rules_required = "NoAzureDatabricksRules"
-  default_storage_firewall_enabled      = var.boolean_create_private_dbfs
-  access_connector_id                   = var.boolean_create_private_dbfs ? azurerm_databricks_access_connector.ws[0].id : null
+  # Managed disks follow the CMK's automatic rotation to the latest key version.
+  managed_disk_cmk_rotation_to_latest_version_enabled = var.is_kms_enabled ? true : null
+  managed_disk_cmk_key_vault_key_id                   = var.is_kms_enabled ? var.managed_disk_key_id : null
+  managed_services_cmk_key_vault_key_id               = var.is_kms_enabled ? var.managed_services_key_id : null
+  customer_managed_key_enabled                        = var.is_kms_enabled
+  infrastructure_encryption_enabled                   = var.is_kms_enabled
+  public_network_access_enabled                       = !var.is_frontend_private_link_enabled
+  network_security_group_rules_required               = "NoAzureDatabricksRules"
+  default_storage_firewall_enabled                    = var.boolean_create_private_dbfs
+  access_connector_id                                 = var.boolean_create_private_dbfs ? azurerm_databricks_access_connector.ws[0].id : null
 
   enhanced_security_compliance {
     automatic_cluster_update_enabled      = var.enhanced_security_compliance.automatic_cluster_update_enabled
@@ -93,11 +94,16 @@ resource "azurerm_databricks_workspace_root_dbfs_customer_managed_key" "this" {
 
 # The workspace's DBFS storage account identity (root DBFS CMK) and managed disk identity (managed disk CMK) wrap and
 # unwrap the customer-managed key. Access is granted with Azure RBAC, so the key vault, whether created by SRA or supplied
-# through existing_cmk_ids, must use the Azure RBAC permission model.
+# through existing_cmk_ids, must use the Azure RBAC permission model. Each role is scoped to the managed disk key only
+# (its Azure resource ID, built from the vault ID and the key name in the key URL), not the whole vault.
+locals {
+  managed_disk_key_scope = var.is_kms_enabled ? "${var.key_vault_id}/keys/${regex("/keys/([^/]+)", var.managed_disk_key_id)[0]}" : null
+}
+
 resource "azurerm_role_assignment" "dbstorage" {
   count = var.is_kms_enabled ? 1 : 0
 
-  scope                = var.key_vault_id
+  scope                = local.managed_disk_key_scope
   role_definition_name = "Key Vault Crypto Service Encryption User"
   principal_id         = azurerm_databricks_workspace.this.storage_account_identity[0].principal_id
   principal_type       = "ServicePrincipal"
@@ -107,7 +113,7 @@ resource "azurerm_role_assignment" "dbstorage" {
 resource "azurerm_role_assignment" "dbmanageddisk" {
   count = var.is_kms_enabled ? 1 : 0
 
-  scope                = var.key_vault_id
+  scope                = local.managed_disk_key_scope
   role_definition_name = "Key Vault Crypto Service Encryption User"
   principal_id         = azurerm_databricks_workspace.this.managed_disk_identity[0].principal_id
   principal_type       = "ServicePrincipal"
