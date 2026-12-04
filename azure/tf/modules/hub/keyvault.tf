@@ -57,29 +57,6 @@ resource "azurerm_key_vault_key" "managed_services" {
   depends_on = [time_sleep.key_vault_rbac]
 }
 
-# Define a key in the Azure Key Vault for managed disks
-#trivy:ignore:AVD-AZU-0014
-resource "azurerm_key_vault_key" "managed_disk" {
-  #checkov:skip=CKV_AZURE_40:Keys rotate automatically through rotation_policy; a fixed expiry would break the workspaces that pin key versions
-  count = var.is_kms_enabled ? 1 : 0
-
-  name         = "${module.naming.key_vault_key.name}-adb-disk"
-  key_vault_id = azurerm_key_vault.this[0].id
-  key_type     = "RSA-HSM"
-  key_size     = 2048
-  key_opts     = local.cmk_key_opts
-
-  rotation_policy {
-    automatic {
-      time_after_creation = var.key_rotation_period
-    }
-  }
-
-  tags = var.tags
-
-  depends_on = [time_sleep.key_vault_rbac]
-}
-
 # Define a key in the Azure Key Vault for the Unity Catalog storage accounts
 #trivy:ignore:AVD-AZU-0014
 resource "azurerm_key_vault_key" "uc_storage" {

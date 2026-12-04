@@ -53,15 +53,14 @@ deny contains lib.msg("SRA-NET-005", "SC-7", r, "firewall sku_tier must be Stand
 	r.change.after.sku_tier == "Basic"
 }
 
-# SRA-NET-007: the firewall is the only egress control for classic compute, so no allow rule may open everything.
+# SRA-NET-007: no firewall allow rule may open everything (the platform needs none; see SRA-WS-012).
 deny contains lib.msg("SRA-NET-007", "SC-7(5)", fr.r, $"{fr.kind} rule {fr.rule.name} allows any destination") if {
 	some fr in firewall_rules
 	open_destination(fr.rule)
 }
 
-# SRA-NET-008: a whole-service tag lets classic compute send data to any account in the region, including ones outside
-# your organisation. SRA uses a storage service endpoint policy and Event Hubs FQDNs instead
-# (var.classic_storage_access, var.legacy_hive_metastore_access); record an exception to opt back into a service tag.
+# SRA-NET-008: a whole-service tag lets anything behind the firewall send data to any account in the region, including
+# ones outside your organisation. SRA adds no such rule; record an exception if you must.
 deny contains lib.msg("SRA-NET-008", "AC-4", fr.r, text) if {
 	some fr in firewall_rules
 	fr.kind == "network"

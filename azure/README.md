@@ -114,9 +114,13 @@ In various .tf scripts, we have included direct links to the Databricks Terrafor
 
 ## Infrastructure Deployment
 
-- **Vnet Injection**: [Vnet injection](https://learn.microsoft.com/en-us/azure/databricks/security/network/classic/vnet-inject)
-allows Databricks customers to exercise more control over your network configures to comply with specific cloud security and governance standards that a
-customer's organization may require.
+- **Serverless only, no classic compute**: both workspaces are created with `computeMode = "Serverless"`, so Azure rejects
+cluster and pool creation in them. There is no VNet injection and there are no Databricks-delegated subnets. Serverless
+egress is controlled by the account network policies (`allowed_fqdns`, `hub_allowed_urls`), which deny everything else.
+Policy rule SRA-WS-012 fails any plan that adds a classic workspace, cluster, pool, classic job or pipeline cluster, or
+delegated subnet. Serverless workspaces are not available in Azure Government yet, so the plan stops there.
+
+- **Spoke VNet**: holds the private endpoints (browser authentication and Unity Catalog storage) and peers with the hub.
 
 - **Vnet Encryption**: [Azure VNET encryption](https://learn.microsoft.com/en-us/azure/virtual-network/virtual-network-encryption-overview) transparently encrypts traffic between supported VM SKUs on the spoke VNET. Off by default; opt in via `workspace_vnet.encryption_enabled = true`. Force-enabled when `workspace_security_compliance.compliance_security_profile_enabled = true`. The spoke VNET is created with `AllowUnencrypted` enforcement so workloads on SKUs that do not support encryption continue to function.
 
@@ -240,14 +244,8 @@ sat_service_principal = {
 ```
 
 ### SAT Compute
-SAT is installed using classic compute by default. This is because SAT does not yet support inspecting workspaces outside of the current workspace when running on serverless. If you would like to run on serverless compute instead, you can modify the sat_configuration variable to specify using serverless (see below).
-```hcl
-sat_configuration = {
-  run_on_serverless = true
-}
-```
-> **Note:**  
-> When running SAT on serverless compute, SAT will only inspect the current workspace.
+SAT runs on serverless compute; `sat_configuration.run_on_serverless = false` is rejected. On serverless, SAT only
+inspects the workspace it runs in (the hub workspace), not the spoke.
 
 ## Adding additional spokes
 

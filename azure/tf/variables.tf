@@ -48,10 +48,10 @@ variable "hub_vnet_cidr" {
 
 variable "existing_hub_vnet" {
   type = object({
-    route_table_id = string
+    route_table_id = optional(string) # unused: the serverless-only spoke has no subnets to route through the hub
     vnet_id        = string
   })
-  description = "(Optional) Existing hub VNET details, required if create_hub is false"
+  description = "(Optional) Existing hub VNET details, required if create_hub is false. The spoke VNet (private endpoints only) peers with vnet_id."
   default     = null
 }
 
@@ -66,25 +66,18 @@ variable "hub_resource_suffix" {
 }
 
 # ------------------------------------------------------------------
-# The below variables control which internet URLs workspaces can reach. By default no URL is allowed, so SAT will not work
-# unless the required URLs are added (see below). Classic compute can still reach every Azure Storage account and Event
-# Hubs namespace in the region (and Azure SQL on 3306): the firewall allows those whole service tags (modules/hub/firewall.tf).
-# Data can therefore leave to storage accounts outside your organisation unless those rules are narrowed.
+# The below variables control which internet destinations serverless compute can reach. The platform runs no classic
+# compute (both workspaces are serverless-only), so the account network policies are the only egress path, and by
+# default no destination is allowed. Network policies take domain names, not wildcards: "*.x" entries are dropped.
 #
-# Common package registries: ["python.org", "*.python.org", "pypi.org", "*.pypi.org", "pythonhosted.org", "*.pythonhosted.org", "cran.r-project.org", "*.cran.r-project.org", "r-project.org", ]
-# Scala/Java (Maven Central): ["repo1.maven.org", "*.maven.org", "repo.maven.apache.org", "*.maven.apache.org"]
-#   (add "repos.spark-packages.org" if installing Spark Packages, which Databricks also searches by default)
-# SAT Required URLs (classic): ["management.azure.com", "login.microsoftonline.com", "python.org", "*.python.org", "pypi.org", "*.pypi.org", "pythonhosted.org", "*.pythonhosted.org"]
-# SAT Required URLs (serverless): ["management.azure.com", "login.microsoftonline.com", "python.org", "pypi.org", "pythonhosted.org"]
-# Note: This also applies to classic compute in the WEBAUTH workspace
+# Common package registries: ["python.org", "pypi.org", "pythonhosted.org", "files.pythonhosted.org", "cran.r-project.org"]
+# Scala/Java (Maven Central): ["repo1.maven.org", "repo.maven.apache.org"]
+# SAT required URLs: ["management.azure.com", "login.microsoftonline.com", "python.org", "pypi.org", "pythonhosted.org"]
+#   (in hub_allowed_urls when SAT runs in the hub workspace)
 variable "allowed_fqdns" {
   type        = list(string)
-  description = "(Optional) List of FQDNs to allow from spoke workspace."
+  description = "(Optional) Domains serverless compute in the spoke workspace may reach (the spoke network policy allowlist)."
   default     = []
-  validation {
-    condition     = var.sat_configuration.enabled && !var.sat_configuration.run_on_serverless ? length(setsubtract(["management.azure.com", "login.microsoftonline.com", "python.org", "*.python.org", "pypi.org", "*.pypi.org", "pythonhosted.org", "*.pythonhosted.org"], var.allowed_fqdns)) == 0 : true
-    error_message = "Since SAT is enabled and is not running on serverless, you must include SAT-required URLs in the allowed_fqdns variable."
-  }
 }
 
 # This is for allowing the hub workspace to access a separate list of URLs from serverless (e.g. for SAT)
@@ -126,10 +119,10 @@ variable "create_workspace_vnet" {
 variable "workspace_vnet" {
   type = object({
     cidr               = string
-    new_bits           = optional(number, null)
+    new_bits           = optional(number, null) # unused: the serverless-only spoke has no workspace subnets
     encryption_enabled = optional(bool, false)
   })
-  description = "(Optional) Spoke network configuration - required when create_workspace_vnet is true. encryption_enabled toggles Azure VNET encryption (AllowUnencrypted enforcement) on the spoke VNET; it is force-enabled when workspace_security_compliance.compliance_security_profile_enabled is true."
+  description = "(Optional) Spoke network configuration - required when create_workspace_vnet is true. The VNet holds private endpoints only. encryption_enabled toggles Azure VNET encryption (AllowUnencrypted enforcement) on the spoke VNET; it is force-enabled when workspace_security_compliance.compliance_security_profile_enabled is true."
   default     = null
 
   validation {
@@ -145,12 +138,13 @@ variable "workspace_vnet" {
 variable "existing_workspace_vnet" {
   type = object({
     network_configuration = object({
-      virtual_network_id                                   = string
-      private_subnet_id                                    = string
-      public_subnet_id                                     = string
-      private_endpoint_subnet_id                           = string
-      private_subnet_network_security_group_association_id = string
-      public_subnet_network_security_group_association_id  = string
+      virtual_network_id         = string
+      private_endpoint_subnet_id = string
+      # Unused: the serverless-only spoke has no workspace subnets. Accepted so existing tfvars still load.
+      private_subnet_id                                    = optional(string)
+      public_subnet_id                                     = optional(string)
+      private_subnet_network_security_group_association_id = optional(string)
+      public_subnet_network_security_group_association_id  = optional(string)
     })
     dns_zone_ids = object({
       backend = string
@@ -208,7 +202,7 @@ variable "existing_network_policy_id" {
 variable "existing_cmk_ids" {
   type = object({
     key_vault_id            = string
-    managed_disk_key_id     = string
+    managed_disk_key_id     = optional(string) # unused: serverless workspaces have no managed disks
     managed_services_key_id = string
     uc_storage_key_id       = optional(string)
   })
@@ -270,10 +264,15 @@ variable "sat_configuration" {
     schema_name       = optional(string, "sat")
     catalog_name      = optional(string, "sat")
     proxies           = optional(map(any), {})
-    run_on_serverless = optional(bool, false)
+    run_on_serverless = optional(bool, true)
   })
   default     = {}
-  description = "(Optional) Configuration for the SAT customization"
+  description = "(Optional) Configuration for the SAT customization. SAT always runs on serverless; run_on_serverless is kept for compatibility and must be true."
+
+  validation {
+    condition     = var.sat_configuration.run_on_serverless
+    error_message = "sat_configuration.run_on_serverless must be true: the platform runs no classic compute, and the hub workspace is serverless-only."
+  }
 
   # SAT runs in the serverless hub workspace, which is not created in Azure Government (see main.tf).
   validation {
@@ -325,28 +324,6 @@ variable "catalog_force_destroy" {
 # Spoke Firewall Rules (BYO Hub with firewall management)
 # These variables are used when create_hub = false but you still want
 # SRA to manage firewall rules for spoke workspaces on an existing firewall.
-variable "create_spoke_firewall_rules" {
-  type        = bool
-  description = "(Optional) Whether to create firewall rules for spoke workspaces when using a BYO hub. Only valid when create_hub is false."
-  default     = false
-
-  validation {
-    condition     = var.create_spoke_firewall_rules ? !var.create_hub : true
-    error_message = "create_spoke_firewall_rules can only be true when create_hub is false. When create_hub is true, firewall rules are managed by the hub module."
-  }
-}
-
-variable "existing_firewall_policy_id" {
-  type        = string
-  description = "(Optional) The ID of the existing Azure Firewall Policy to attach spoke rules to. Required when create_spoke_firewall_rules is true."
-  default     = null
-
-  validation {
-    condition     = var.create_spoke_firewall_rules ? var.existing_firewall_policy_id != null : true
-    error_message = "existing_firewall_policy_id is required when create_spoke_firewall_rules is true."
-  }
-}
-
 # ------------------------------------------------------------------
 # Spoke Network Policy (BYO Hub with serverless management)
 # These variables are used when create_hub = false but you still want
@@ -558,34 +535,4 @@ variable "subscription_baseline" {
     - nist_policy: the built-in NIST SP 800-53 Rev. 5 initiative is assigned in audit-only mode (nothing is blocked).
   EOT
   default     = {}
-}
-
-# ------------------------------------------------------------------
-# Classic compute egress to Azure data services. The firewall is the only egress control for classic compute, so whole
-# regional service tags there would let a cluster send data to any storage account, Event Hubs namespace or MySQL server
-# in the region, including ones outside your organisation.
-variable "classic_storage_access" {
-  type = object({
-    service_endpoint_policy     = optional(bool, true)
-    global_service_endpoint     = optional(bool, false)
-    allowed_storage_account_ids = optional(list(string), [])
-  })
-  description = <<-EOT
-    (Optional) How classic compute reaches Azure Storage. With service_endpoint_policy (default) the spoke workspace
-    subnets get a Microsoft.Storage service endpoint and a service endpoint policy that allows only Azure Databricks
-    managed storage (the /services/Azure/Databricks alias) and allowed_storage_account_ids; the firewall then has no
-    Storage rule. Storage accounts reached through private endpoints (DBFS root, Unity Catalog) need not be listed.
-    Set global_service_endpoint when the region keeps secondary artifact storage in another region (see
-    https://learn.microsoft.com/azure/databricks/resources/ip-domain-region). Requires a workspace created on or after
-    14 July 2025, or the feature enabled by your Databricks account team. Set service_endpoint_policy = false to fall
-    back to a firewall rule for the regional Storage service tag; it is also used when the spoke VNet is not created
-    by SRA (workspace_vnet = null).
-  EOT
-  default     = {}
-}
-
-variable "legacy_hive_metastore_access" {
-  type        = bool
-  description = "(Optional) Keep the spoke workspace's legacy features (workspace Hive metastore, DBFS root and mounts) and allow classic compute to the regional Sql service tag on TCP 3306, which reaches every Azure Database for MySQL server in the region. When false (default), legacy access is disabled on the workspace and the firewall has no Sql rule."
-  default     = false
 }

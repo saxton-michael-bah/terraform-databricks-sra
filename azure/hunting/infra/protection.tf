@@ -34,10 +34,9 @@ resource "databricks_restrict_workspace_admins_setting" "this" {
   }
 }
 
-# Hunting principals are denied classic compute, but the account's default Personal Compute policy (ON) lets every user
-# create a single-node classic cluster, whose egress is the firewall's rather than the serverless network policy's.
-# DELEGATE makes each workspace grant that policy explicitly. This is an account-wide setting: it affects every workspace
-# in the account, so grant the Personal Compute policy to the groups that still need it.
+# The platform never runs classic compute, and the SRA spoke is serverless-only, so Azure already rejects clusters there.
+# Defence in depth for any other workspace in the account: the default Personal Compute policy (ON) lets every user
+# create a single-node classic cluster. DELEGATE removes that default; grant the policy to nobody.
 resource "databricks_account_setting_v2" "personal_compute" {
   provider = databricks.account
 

@@ -1,5 +1,5 @@
 locals {
-  # The public_repos variable is used here to mirror firewall rules between classic and serverless for the spokes
+  # public_repos (var.allowed_fqdns) becomes the spoke serverless network policy allowlist; wildcards are not supported there
   spoke_internet_allowed_domains = [for dest in var.public_repos : dest if !startswith(dest, "*.")]
   spoke_internet_allowed_destinations = [
     for dest in local.spoke_internet_allowed_domains :
@@ -25,8 +25,4 @@ locals {
   ncc_name          = replace(substr("ncc-${var.location}-${var.resource_suffix}", 0, 30), "/-+$/", "")
   current_ncc_count = length([for k in(data.databricks_mws_network_connectivity_configs.this.names == null ? [] : data.databricks_mws_network_connectivity_configs.this.names) : k if k != local.ncc_name])
   ncc_region_limit  = 10
-
-  # Regional service tag names exactly as Azure publishes them (e.g. Sql.EastUS, Sql.USGovVirginia), keyed by lowercase
-  # service name. Empty when the firewall is disabled.
-  service_tags = { for service, tag in data.azurerm_network_service_tags.this : lower(service) => tag.name }
 }

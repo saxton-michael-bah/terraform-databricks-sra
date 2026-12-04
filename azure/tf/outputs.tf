@@ -32,11 +32,6 @@ output "spoke_workspace_network_cidr_blocks" {
   value       = length(module.spoke_network) > 0 ? module.spoke_network[0].network_cidr_blocks : {}
 }
 
-output "spoke_firewall_rule_collection_group_id" {
-  description = "ID of the spoke firewall rule collection group, if created"
-  value       = length(azurerm_firewall_policy_rule_collection_group.spoke) > 0 ? azurerm_firewall_policy_rule_collection_group.spoke[0].id : null
-}
-
 output "spoke_network_policy_id" {
   description = "ID of the spoke network policy, if created"
   value       = length(databricks_account_network_policy.spoke) > 0 ? databricks_account_network_policy.spoke[0].network_policy_id : null
@@ -61,10 +56,10 @@ output "spoke_platform" {
     metastore_id        = var.create_hub ? module.hub[0].metastore_id : var.databricks_metastore_id
 
     # For catalog storage accounts reached through private endpoints and the NCC
-    ncc_id                = module.spoke_workspace.ncc_id
-    ncc_name              = module.spoke_workspace.ncc_name
+    ncc_id                = local.spoke_ncc_id
+    ncc_name              = local.spoke_ncc_name
     dns_zone_ids          = module.spoke_workspace.dns_zone_ids
-    privatelink_subnet_id = module.spoke_workspace.subnet_ids.privatelink
+    privatelink_subnet_id = local.spoke_private_endpoint_subnet_id
     uc_storage_cmk        = local.uc_storage_cmk
     storage_soft_delete   = var.storage_soft_delete_retention_days
     storage_replication   = var.storage_replication_type
@@ -72,8 +67,9 @@ output "spoke_platform" {
     # Diagnostic settings destination; null when SRA sends no diagnostics
     log_analytics_workspace_id = local.diagnostics_enabled ? local.log_analytics_workspace_id : null
 
-    # Egress: classic compute in the spoke leaves through this firewall policy. Null when SRA does not manage one.
-    firewall_policy_id = var.create_hub ? module.hub[0].firewall_policy_id : var.existing_firewall_policy_id
-    egress_ip_group_id = var.create_hub ? module.hub[0].ipgroup_id : (var.create_spoke_firewall_rules ? azurerm_ip_group.spoke[0].id : null)
+    # Always null: the spoke is serverless-only, so no spoke traffic leaves through the firewall. Kept so add-ons that
+    # read these keys still plan; their firewall rules are not created.
+    firewall_policy_id = null
+    egress_ip_group_id = null
   }
 }

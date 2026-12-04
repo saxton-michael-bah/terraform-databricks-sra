@@ -31,7 +31,7 @@ sra/
   lib/          shared helpers (reads resource_changes; skips values only known at apply)
   exceptions/   recorded exceptions to SRA rules, each with a reason
   fixtures/     test input builders
-  workspace/    classic and serverless workspaces, account network policies (SRA-WS-*)
+  workspace/    serverless workspaces, no classic compute (SRA-WS-012), account network policies (SRA-WS-*)
   network/      NSGs, routing, firewall and its rules                     (SRA-NET-*)
   storage/      storage accounts                                          (SRA-ST-*)
   keyvault/     Key Vault and keys                                        (SRA-KV-*)

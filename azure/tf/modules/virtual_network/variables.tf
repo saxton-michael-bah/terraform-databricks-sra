@@ -31,16 +31,6 @@ variable "vnet_cidr" {
   }
 }
 
-variable "workspace_subnets" {
-  type = object({
-    create          = optional(bool, true)
-    new_bits        = optional(number, 2)
-    add_to_ip_group = optional(bool, true)
-  })
-  description = "(Optional) Workspace subnet configuration"
-  default     = {}
-}
-
 variable "private_link_subnet" {
   type = object({
     create   = optional(bool, true)
@@ -57,18 +47,6 @@ variable "extra_subnets" {
   }))
   description = "(Optional) Set of extra subnets to create in VNET"
   default     = {}
-}
-
-variable "route_table_id" {
-  type        = string
-  description = "(Optional) The ID of the route table to associate with the Databricks subnets. Required if creating network peering with hub."
-  default     = null
-}
-
-variable "ipgroup_id" {
-  type        = string
-  description = "(Optional) The ID of the IP Group used for firewall egress rules. Required if hub is created by SRA."
-  default     = null
 }
 
 variable "resource_suffix" {
@@ -104,15 +82,5 @@ variable "private_dns_zone_names" {
     blob    = optional(string, "privatelink.blob.core.windows.net")
   })
   description = "(Optional) Names of the private DNS zones created for the Databricks backend, DBFS DFS, and DBFS blob private endpoints. Defaults to the Azure Commercial zone names"
-  default     = {}
-}
-
-variable "storage_service_endpoint_policy" {
-  type = object({
-    enabled             = optional(bool, false)
-    global              = optional(bool, false)
-    storage_account_ids = optional(list(string), [])
-  })
-  description = "(Optional) Give the workspace subnets a storage service endpoint (Microsoft.Storage, or Microsoft.Storage.Global when global) and a service endpoint policy allowing only Azure Databricks managed storage (/services/Azure/Databricks) and storage_account_ids. Any other storage account is blocked."
   default     = {}
 }

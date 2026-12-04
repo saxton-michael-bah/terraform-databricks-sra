@@ -21,8 +21,14 @@ egress(mode, enforcement) := {"egress": {"network_access": {
 }}}
 
 test_compliant_workspace_passes if {
-	count(workspace.deny) == 0 with input as f.plan([ws({}), option, np({})])
-	count(workspace.warn) == 0 with input as f.plan([ws({}), option, np({})])
+	count(workspace.deny) == 0 with input as f.plan([serverless({}), serverless_option, np({})])
+	count(workspace.warn) == 0 with input as f.plan([serverless({}), serverless_option, np({})])
+}
+
+# A classic workspace with every other setting right still fails, on SRA-WS-012 alone.
+test_classic_workspace_fails_only_ws012 if {
+	ids := {substring(m, 0, 10) | some m in workspace.deny} with input as f.plan([ws({}), option, np({})])
+	ids == {"SRA-WS-012"}
 }
 
 test_ws001_public_ip if {
@@ -124,4 +130,60 @@ test_ws010_serverless_public_front_end if {
 
 test_ws010_serverless_private_front_end_passes if {
 	not f.has(workspace.warn, "SRA-WS-010") with input as f.plan([serverless({}), serverless_option])
+}
+
+test_ws012_classic_workspace_denied if {
+	ws := f.change("azurerm_databricks_workspace.w", "azurerm_databricks_workspace", f.workspace)
+	f.has(workspace.deny, "SRA-WS-012") with input as f.plan([ws])
+}
+
+test_ws012_hybrid_compute_mode_denied if {
+	props := object.union(f.serverless_workspace_properties, {"computeMode": "Hybrid"})
+	ws := f.change("azapi_resource.w", "azapi_resource", {
+		"type": "Microsoft.Databricks/workspaces@2026-01-01",
+		"body": {"properties": props},
+	})
+	f.has(workspace.deny, "SRA-WS-012") with input as f.plan([ws])
+}
+
+test_ws012_serverless_workspace_passes if {
+	ws := f.change("azapi_resource.w", "azapi_resource", {
+		"type": "Microsoft.Databricks/workspaces@2026-01-01",
+		"body": {"properties": f.serverless_workspace_properties},
+	})
+	not f.has(workspace.deny, "SRA-WS-012") with input as f.plan([ws])
+}
+
+test_ws012_cluster_and_pool_denied if {
+	every type in ["databricks_cluster", "databricks_instance_pool"] {
+		f.has(workspace.deny, "SRA-WS-012") with input as f.plan([f.change($"{type}.c", type, {})])
+	}
+}
+
+test_ws012_classic_job_denied if {
+	job := f.change("databricks_job.j", "databricks_job", {"task": [{"new_cluster": [{"num_workers": 1}]}]})
+	f.has(workspace.deny, "SRA-WS-012") with input as f.plan([job])
+}
+
+test_ws012_serverless_job_passes if {
+	job := f.change("databricks_job.j", "databricks_job", {"task": [{"environment_key": "default"}]})
+	not f.has(workspace.deny, "SRA-WS-012") with input as f.plan([job])
+}
+
+test_ws012_classic_pipeline_denied if {
+	p := f.change("databricks_pipeline.p", "databricks_pipeline", {"serverless": false})
+	f.has(workspace.deny, "SRA-WS-012") with input as f.plan([p])
+}
+
+test_ws012_delegated_subnet_denied if {
+	subnet := f.change("azurerm_subnet.s", "azurerm_subnet", {"delegation": [
+		{"service_delegation": [{"name": "Microsoft.Databricks/workspaces"}]},
+	]})
+	f.has(workspace.deny, "SRA-WS-012") with input as f.plan([subnet])
+}
+
+test_ws012_deleted_cluster_passes if {
+	deleted := {"change": {"actions": ["delete"], "after": null}}
+	c := object.union(f.change("databricks_cluster.c", "databricks_cluster", {}), deleted)
+	not f.has(workspace.deny, "SRA-WS-012") with input as f.plan([c])
 }

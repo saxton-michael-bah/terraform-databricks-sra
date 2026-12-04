@@ -62,16 +62,17 @@ run "plan_test_defaults" {
   command   = plan
 }
 
-run "plan_test_sat_broken_classic" {
-  state_key       = "sat_broken_classic"
+# SAT can no longer be configured to run on classic compute.
+run "plan_test_sat_classic_rejected" {
+  state_key       = "sat_classic_rejected"
   command         = plan
-  expect_failures = [var.allowed_fqdns]
+  expect_failures = [var.sat_configuration]
   variables {
     sat_configuration = {
-      enabled = true
+      enabled           = true
+      run_on_serverless = false
     }
-    allowed_fqdns    = []
-    hub_allowed_urls = []
+    hub_allowed_urls = ["management.azure.com", "login.microsoftonline.com", "python.org", "pypi.org", "pythonhosted.org"]
   }
 }
 
@@ -93,7 +94,7 @@ run "plan_test_sat_with_byosp" {
   state_key = "sat_byosp"
   command   = plan
   variables {
-    allowed_fqdns = ["management.azure.com", "login.microsoftonline.com", "python.org", "*.python.org", "pypi.org", "*.pypi.org", "pythonhosted.org", "*.pythonhosted.org"]
+    hub_allowed_urls = ["management.azure.com", "login.microsoftonline.com", "python.org", "pypi.org", "pythonhosted.org"]
     sat_configuration = {
       enabled = true
     }
@@ -108,13 +109,12 @@ run "plan_test_sat_nondefaults" {
   state_key = "sat_non_defaults"
   command   = plan
   variables {
-    allowed_fqdns = ["management.azure.com", "login.microsoftonline.com", "python.org", "*.python.org", "pypi.org", "*.pypi.org", "pythonhosted.org", "*.pythonhosted.org"]
+    hub_allowed_urls = ["management.azure.com", "login.microsoftonline.com", "python.org", "pypi.org", "pythonhosted.org"]
     sat_configuration = {
-      enabled           = true
-      proxies           = { "http_proxy" : "http://localhost:80" }
-      run_on_serverless = false
-      schema_name       = "notsat"
-      catalog_name      = "notsat"
+      enabled      = true
+      proxies      = { "http_proxy" : "http://localhost:80" }
+      schema_name  = "notsat"
+      catalog_name = "notsat"
     }
   }
 }
@@ -271,9 +271,12 @@ run "plan_test_custom_subnet_sizing" {
 }
 
 # Azure Government requires only azure_environment — every endpoint derives from it.
+# Azure Government has no serverless workspaces yet, and the platform never falls back to classic compute, so the plan
+# stops at terraform_data.serverless_only. The cloud-specific names below are still derived for when it does.
 run "plan_test_azure_gov" {
-  state_key = "azure_gov"
-  command   = plan
+  state_key       = "azure_gov"
+  command         = plan
+  expect_failures = [terraform_data.serverless_only]
   variables {
     azure_environment = "usgovernment"
     location          = "usgovvirginia"
@@ -335,7 +338,7 @@ run "plan_test_dashed_resource_suffixes" {
   variables {
     hub_resource_suffix = "sra-hub"
     resource_suffix     = "dbx-dev"
-    allowed_fqdns       = ["management.azure.com", "login.microsoftonline.com", "python.org", "*.python.org", "pypi.org", "*.pypi.org", "pythonhosted.org", "*.pythonhosted.org"]
+    hub_allowed_urls    = ["management.azure.com", "login.microsoftonline.com", "python.org", "pypi.org", "pythonhosted.org"]
     sat_configuration = {
       enabled = true
     }
@@ -363,7 +366,7 @@ run "plan_test_long_resource_suffixes" {
   variables {
     hub_resource_suffix = "abcdefghijklmnopqrstuvwxyz0123"
     resource_suffix     = "zyxwvutsrqponmlkjihgfedcba9876"
-    allowed_fqdns       = ["management.azure.com", "login.microsoftonline.com", "python.org", "*.python.org", "pypi.org", "*.pypi.org", "pythonhosted.org", "*.pythonhosted.org"]
+    hub_allowed_urls    = ["management.azure.com", "login.microsoftonline.com", "python.org", "pypi.org", "pythonhosted.org"]
     sat_configuration = {
       enabled = true
     }
@@ -404,11 +407,11 @@ run "plan_test_undashed_storage_names_unchanged" {
 run "plan_test_azure_gov_sat_rejected" {
   state_key       = "azure_gov_sat_rejected"
   command         = plan
-  expect_failures = [var.sat_configuration]
+  expect_failures = [var.sat_configuration, terraform_data.serverless_only]
   variables {
     azure_environment = "usgovernment"
     location          = "usgovvirginia"
-    allowed_fqdns     = ["management.azure.com", "login.microsoftonline.com", "python.org", "*.python.org", "pypi.org", "*.pypi.org", "pythonhosted.org", "*.pythonhosted.org"]
+    hub_allowed_urls  = ["management.azure.com", "login.microsoftonline.com", "python.org", "pypi.org", "pythonhosted.org"]
     sat_configuration = {
       enabled = true
     }
@@ -547,7 +550,7 @@ run "plan_test_ingress_control_rejects_invalid_ranges" {
 run "plan_test_ingress_control_rejected_in_gov" {
   state_key       = "ingress_control_rejected_in_gov"
   command         = plan
-  expect_failures = [var.workspace_ingress_control]
+  expect_failures = [var.workspace_ingress_control, terraform_data.serverless_only]
   variables {
     azure_environment = "usgovernment"
     location          = "usgovvirginia"
@@ -653,7 +656,7 @@ run "plan_test_service_direct_requires_hub" {
 run "plan_test_service_direct_rejected_in_gov" {
   state_key       = "service_direct_rejected_in_gov"
   command         = plan
-  expect_failures = [var.create_service_direct_private_endpoint]
+  expect_failures = [var.create_service_direct_private_endpoint, terraform_data.serverless_only]
   variables {
     azure_environment                      = "usgovernment"
     location                               = "usgovvirginia"
@@ -707,49 +710,6 @@ run "plan_test_key_vault_rbac" {
     condition     = module.hub[0].key_vault_rbac.role_assignments.databricks == "Key Vault Crypto Service Encryption User"
     error_message = "The AzureDatabricks application must be granted Key Vault Crypto Service Encryption User on the hub key vault"
   }
-
-  assert {
-    condition = alltrue([
-      module.spoke_workspace.key_vault_role_assignments.dbstorage.role == "Key Vault Crypto Service Encryption User",
-      module.spoke_workspace.key_vault_role_assignments.dbmanageddisk.role == "Key Vault Crypto Service Encryption User",
-    ])
-    error_message = "The spoke DBFS storage and managed disk identities must be granted Key Vault Crypto Service Encryption User"
-  }
-}
-
-# With a bring-your-own hub, the spoke identities are granted access on the key vault supplied in existing_cmk_ids.
-run "plan_test_byo_hub_key_vault_rbac" {
-  state_key = "byo_hub_key_vault_rbac"
-  command   = plan
-  variables {
-    create_hub                 = false
-    databricks_metastore_id    = "00000000-0000-0000-0000-000000000000"
-    resource_suffix            = "kvrbacbyo"
-    existing_ncc_id            = "mock-ncc-id"
-    existing_ncc_name          = "mock-ncc"
-    existing_network_policy_id = "mock-policy-id"
-    workspace_vnet = {
-      cidr     = "10.0.2.0/24"
-      new_bits = null
-    }
-    existing_cmk_ids = {
-      key_vault_id            = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/mock-rg/providers/Microsoft.KeyVault/vaults/mock-kv"
-      managed_disk_key_id     = "https://example-keyvault.vault.azure.net/keys/example/fdf067c93bbb4b22bff4d8b7a9a56217"
-      managed_services_key_id = "https://example-keyvault.vault.azure.net/keys/example/fdf067c93bbb4b22bff4d8b7a9a56217"
-    }
-    existing_hub_vnet = {
-      route_table_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-external-hub/providers/Microsoft.Network/routeTables/rt-external"
-      vnet_id        = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-external-hub/providers/Microsoft.Network/virtualNetworks/vnet-external-hub"
-    }
-  }
-
-  assert {
-    condition = alltrue([
-      module.spoke_workspace.key_vault_role_assignments.dbstorage.scope == "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/mock-rg/providers/Microsoft.KeyVault/vaults/mock-kv/keys/example",
-      module.spoke_workspace.key_vault_role_assignments.dbmanageddisk.scope == "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/mock-rg/providers/Microsoft.KeyVault/vaults/mock-kv/keys/example",
-    ])
-    error_message = "Spoke key vault role assignments must be scoped to the managed disk key in the existing_cmk_ids key vault, not the whole vault"
-  }
 }
 
 run "plan_test_log_alert_health" {
@@ -781,86 +741,25 @@ run "plan_test_no_log_alert_health_without_alerts" {
   }
 }
 
-# Finding 1 (whole-region egress): by default classic compute reaches storage through the subnet service endpoint
-# policy, the Databricks Event Hubs by FQDN, and no Sql endpoint at all, so the firewall has no service-tag rules.
-run "plan_test_classic_egress_narrowed" {
-  state_key = "classic_egress_narrowed"
+# The platform never runs classic compute: the spoke workspace is serverless-only and its VNet holds private endpoints
+# only, with no Databricks-delegated subnets.
+run "plan_test_spoke_serverless_only" {
+  state_key = "spoke_serverless_only"
   command   = plan
-  variables {
-    create_hub                  = false
-    databricks_metastore_id     = "00000000-0000-0000-0000-000000000000"
-    resource_suffix             = "spoke"
-    workspace_vnet              = { cidr = "10.0.2.0/24" }
-    existing_ncc_id             = "mock-ncc-id"
-    existing_ncc_name           = "mock-ncc"
-    existing_network_policy_id  = "mock-policy-id"
-    create_spoke_firewall_rules = true
-    existing_firewall_policy_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-hub/providers/Microsoft.Network/firewallPolicies/fwp"
-    existing_cmk_ids = {
-      key_vault_id            = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/mock-rg/providers/Microsoft.KeyVault/vaults/mock-kv"
-      managed_disk_key_id     = "https://example-keyvault.vault.azure.net/keys/example/fdf067c93bbb4b22bff4d8b7a9a56217"
-      managed_services_key_id = "https://example-keyvault.vault.azure.net/keys/example/fdf067c93bbb4b22bff4d8b7a9a56217"
-    }
-    existing_hub_vnet = {
-      route_table_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-external-hub/providers/Microsoft.Network/routeTables/rt-external"
-      vnet_id        = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-external-hub/providers/Microsoft.Network/virtualNetworks/vnet-external-hub"
-    }
-  }
+
   assert {
-    condition     = length(azurerm_firewall_policy_rule_collection_group.spoke[0].network_rule_collection) == 0
-    error_message = "No network rules for whole regional Storage, Sql or EventHub service tags should exist by default."
+    condition     = module.spoke_workspace.compute_mode == "Serverless"
+    error_message = "The spoke workspace must be serverless-only"
   }
+
   assert {
-    condition = anytrue([
-      for r in azurerm_firewall_policy_rule_collection_group.spoke[0].application_rule_collection[0].rule :
-      r.name == "adb-eventhub" && contains(r.destination_fqdns, "prod-eastus2-observabilityeventhubs.servicebus.windows.net")
-    ])
-    error_message = "Event Hubs egress should be an application rule to the region's Databricks observability endpoints."
+    condition     = keys(module.spoke_network[0].subnet_ids) == ["privatelink"]
+    error_message = "The spoke VNet must hold only the private endpoint subnet"
   }
+
   assert {
     condition     = databricks_disable_legacy_access_setting.spoke.disable_legacy_access[0].value == true
-    error_message = "Legacy access (workspace Hive metastore) should be disabled when legacy_hive_metastore_access is false."
-  }
-}
-
-run "plan_test_classic_egress_fallbacks" {
-  state_key = "classic_egress_fallbacks"
-  command   = plan
-  variables {
-    create_hub                   = false
-    databricks_metastore_id      = "00000000-0000-0000-0000-000000000000"
-    resource_suffix              = "spoke"
-    workspace_vnet               = { cidr = "10.0.2.0/24" }
-    existing_ncc_id              = "mock-ncc-id"
-    existing_ncc_name            = "mock-ncc"
-    existing_network_policy_id   = "mock-policy-id"
-    create_spoke_firewall_rules  = true
-    existing_firewall_policy_id  = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-hub/providers/Microsoft.Network/firewallPolicies/fwp"
-    classic_storage_access       = { service_endpoint_policy = false }
-    legacy_hive_metastore_access = true
-    existing_cmk_ids = {
-      key_vault_id            = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/mock-rg/providers/Microsoft.KeyVault/vaults/mock-kv"
-      managed_disk_key_id     = "https://example-keyvault.vault.azure.net/keys/example/fdf067c93bbb4b22bff4d8b7a9a56217"
-      managed_services_key_id = "https://example-keyvault.vault.azure.net/keys/example/fdf067c93bbb4b22bff4d8b7a9a56217"
-    }
-    existing_hub_vnet = {
-      route_table_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-external-hub/providers/Microsoft.Network/routeTables/rt-external"
-      vnet_id        = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-external-hub/providers/Microsoft.Network/virtualNetworks/vnet-external-hub"
-    }
-  }
-  assert {
-    condition     = toset([for r in azurerm_firewall_policy_rule_collection_group.spoke[0].network_rule_collection[0].rule : r.name]) == toset(["adb-storage", "adb-sql"])
-    error_message = "Opting out should restore only the Storage and Sql service-tag rules."
-  }
-  assert {
-    condition = alltrue([
-      for r in azurerm_firewall_policy_rule_collection_group.spoke[0].network_rule_collection[0].rule : toset(r.protocols) == toset(["TCP"])
-    ])
-    error_message = "Service-tag rules should allow TCP only (no UDP 443)."
-  }
-  assert {
-    condition     = databricks_disable_legacy_access_setting.spoke.disable_legacy_access[0].value == false
-    error_message = "legacy_hive_metastore_access = true should keep legacy access enabled."
+    error_message = "Legacy access (workspace Hive metastore, DBFS root) must be disabled on the spoke"
   }
 }
 

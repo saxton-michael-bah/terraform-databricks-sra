@@ -1,6 +1,5 @@
 locals {
   cmk_keyvault_id             = var.cmk_enabled ? (var.create_hub ? module.hub[0].key_vault_id : var.existing_cmk_ids.key_vault_id) : null
-  cmk_managed_disk_key_id     = var.cmk_enabled ? (var.create_hub ? module.hub[0].managed_disk_key_id : var.existing_cmk_ids.managed_disk_key_id) : null
   cmk_managed_services_key_id = var.cmk_enabled ? (var.create_hub ? module.hub[0].managed_services_key_id : var.existing_cmk_ids.managed_services_key_id) : null
 
   # Unity Catalog storage CMK. enabled is known at plan time even though the key ID may not be.
@@ -42,7 +41,6 @@ module "hub" {
   is_firewall_enabled         = true
   firewall_sku                = var.hub_firewall_sku
   firewall_availability_zones = var.hub_firewall_availability_zones
-  classic_egress              = local.classic_egress
   flow_log_storage_enabled    = var.flow_logs.enabled
   storage_replication_type    = var.storage_replication_type
   client_config               = data.azurerm_client_config.current

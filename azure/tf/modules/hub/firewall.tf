@@ -1,71 +1,3 @@
-locals {
-  data_service_network_rules = [
-    for rule in [
-      var.classic_egress.storage_service_tag ? { name = "adb-storage", tag = lookup(local.service_tags, "storage", "Storage"), port = "443" } : null,
-      var.classic_egress.sql_service_tag ? { name = "adb-sql", tag = lookup(local.service_tags, "sql", "Sql"), port = "3306" } : null,
-      length(var.classic_egress.eventhub_fqdns) == 0 ? { name = "adb-eventhub", tag = lookup(local.service_tags, "eventhub", "EventHub"), port = "9093" } : null,
-    ] : rule if rule != null
-  ]
-
-  firewall_application_rules = [
-    for rule in [
-      {
-        name              = "IPinfo"
-        source_ip_groups  = [azurerm_ip_group.this.id]
-        destination_fqdns = ["*.ipinfo.io", "ipinfo.io"]
-        protocols = toset([
-          {
-            port = "443",
-            type = "Https"
-          },
-          {
-            port = "8080",
-            type = "Http"
-          },
-          {
-            port = "80",
-            type = "Http"
-          }
-        ])
-      },
-      {
-        name              = "ganglia"
-        source_ip_groups  = [azurerm_ip_group.this.id]
-        destination_fqdns = ["cdnjs.cloudflare.com"]
-        protocols = toset([
-          {
-            port = "443",
-            type = "Https"
-          }
-        ])
-      },
-      # Kafka over TLS to the Databricks observability Event Hubs; matched on the TLS SNI, so only these hosts pass.
-      length(var.classic_egress.eventhub_fqdns) > 0 ? {
-        name              = "adb-eventhub"
-        source_ip_groups  = [azurerm_ip_group.this.id]
-        destination_fqdns = var.classic_egress.eventhub_fqdns
-        protocols = toset([
-          {
-            port = "9093",
-            type = "Https"
-          }
-        ])
-      } : null,
-      length(var.public_repos) > 0 ? {
-        name              = "public-repos"
-        source_ip_groups  = [azurerm_ip_group.this.id]
-        destination_fqdns = var.public_repos
-        protocols = toset([
-          {
-            port = "443",
-            type = "Https"
-          }
-        ])
-      } : null
-    ] : rule if rule != null
-  ]
-}
-
 # Define a public IP resource for the Azure Firewall
 resource "azurerm_public_ip" "this" {
   count = var.is_firewall_enabled ? 1 : 0
@@ -103,72 +35,8 @@ resource "azurerm_firewall_policy" "this" {
   tags = var.tags
 }
 
-# Look up the regional service tags used by the network rules below. The tag names come from Azure's service tags API
-# rather than being constructed from var.location, so they are correct in every cloud and region. The plan fails if a
-# tag does not exist in the region.
-data "azurerm_network_service_tags" "this" {
-  for_each = var.is_firewall_enabled ? toset(["Sql", "Storage", "EventHub"]) : toset([])
-
-  location        = var.location
-  service         = each.key
-  location_filter = var.location
-}
-
-# Define a firewall policy rule collection group resource
-resource "azurerm_firewall_policy_rule_collection_group" "this" {
-  count = var.is_firewall_enabled ? 1 : 0
-
-  name               = "${var.resource_suffix}-databricks"
-  firewall_policy_id = azurerm_firewall_policy.this[0].id
-  priority           = 200
-
-  # Network rules for Azure data services, each to the narrowest destination that works (see var.classic_egress).
-  # Storage normally goes through the spoke subnets' service endpoint policy and Event Hubs through the FQDN application
-  # rule below, so this collection is only present for the fallbacks.
-  dynamic "network_rule_collection" {
-    for_each = length(local.data_service_network_rules) > 0 ? [1] : []
-    content {
-      name     = "${var.resource_suffix}-databricks-network-rc"
-      priority = 100
-      action   = "Allow"
-
-      dynamic "rule" {
-        for_each = local.data_service_network_rules
-        content {
-          name                  = rule.value.name
-          protocols             = ["TCP"]
-          source_ip_groups      = [azurerm_ip_group.this.id]
-          destination_addresses = [rule.value.tag]
-          destination_ports     = [rule.value.port]
-        }
-      }
-    }
-  }
-
-  # Define application rule collection within the rule collection group
-  application_rule_collection {
-    name     = "${var.resource_suffix}-databricks-app-rc"
-    priority = 101
-    action   = "Allow"
-
-    # Define rules within the application rule collection
-    dynamic "rule" {
-      for_each = local.firewall_application_rules
-      content {
-        name              = rule.value.name
-        source_ip_groups  = rule.value.source_ip_groups
-        destination_fqdns = rule.value.destination_fqdns
-        dynamic "protocols" {
-          for_each = rule.value.protocols
-          content {
-            port = protocols.value.port
-            type = protocols.value.type
-          }
-        }
-      }
-    }
-  }
-}
+# No Databricks allow rules: the platform runs no classic compute, so no workspace traffic leaves through this firewall.
+# The policy denies everything not explicitly allowed by rule collection groups added elsewhere.
 
 # Define a firewall resource
 resource "azurerm_firewall" "this" {
@@ -191,21 +59,6 @@ resource "azurerm_firewall" "this" {
   }
 
   tags = var.tags
-
-  depends_on = [
-    azurerm_firewall_policy_rule_collection_group.this
-  ]
-}
-
-resource "azurerm_ip_group" "this" {
-  name                = "${var.resource_suffix}-adb-subnets"
-  resource_group_name = var.resource_group_name
-  location            = var.location
-  tags                = var.tags
-
-  lifecycle {
-    ignore_changes = [cidrs]
-  }
 }
 
 # Create an Azure route table resource

@@ -98,6 +98,15 @@ deny contains lib.msg(
 	key_source != "Microsoft.Keyvault"
 }
 
+# SRA-WS-012: the platform never runs classic compute. Workspaces are serverless-only, and nothing may define a cluster,
+# pool, classic job or pipeline cluster, or a subnet delegated to Databricks (which only classic compute uses).
+deny contains lib.msg("SRA-WS-012", "CM-7", r, text) if {
+	some r in input.resource_changes
+	r.mode == "managed"
+	r.change.actions != ["delete"]
+	text := classic_compute(r)
+}
+
 # SRA-WS-009: a restricted egress policy in dry-run mode only logs; it does not block.
 # METADATA
 # title: SRA workspace warnings
@@ -134,4 +143,49 @@ warn contains lib.msg(
 any_ingress_restriction if {
 	some p in network_policies
 	p.change.after.ingress != null
+}
+
+classic_compute(r) := "azurerm_databricks_workspace can run classic compute; use a serverless workspace (azapi)" if {
+	r.type == "azurerm_databricks_workspace"
+}
+
+classic_compute(r) := $"workspace computeMode must be Serverless, got {mode}" if {
+	r.type == "azapi_resource"
+	startswith(r.change.after.type, "Microsoft.Databricks/workspaces@")
+	not lib.unknown(r, "body")
+	mode := object.get(serverless_properties(r), "computeMode", "Hybrid")
+	mode != "Serverless"
+}
+
+classic_compute(r) := $"{r.type} is classic compute" if {
+	r.type in {"databricks_cluster", "databricks_instance_pool"}
+}
+
+classic_compute(r) := "job defines a classic cluster (job_cluster, new_cluster or existing_cluster_id)" if {
+	r.type == "databricks_job"
+	classic_job(r.change.after)
+}
+
+classic_compute(r) := "pipeline must set serverless = true" if {
+	r.type == "databricks_pipeline"
+	not r.change.after.serverless == true
+}
+
+classic_compute(r) := "subnet is delegated to Microsoft.Databricks/workspaces, which only classic compute uses" if {
+	r.type == "azurerm_subnet"
+	some d in r.change.after.delegation
+	some sd in d.service_delegation
+	sd.name == "Microsoft.Databricks/workspaces"
+}
+
+classic_job(job) if count(object.get(job, "job_cluster", [])) > 0
+
+classic_job(job) if {
+	some t in object.get(job, "task", [])
+	count(object.get(t, "new_cluster", [])) > 0
+}
+
+classic_job(job) if {
+	some t in object.get(job, "task", [])
+	object.get(t, "existing_cluster_id", null) != null
 }

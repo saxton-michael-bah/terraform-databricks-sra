@@ -37,3 +37,8 @@ output "resource_group_name" {
   description = "Name of the resource group hosting this workspace"
   value       = var.resource_group_name
 }
+
+output "compute_mode" {
+  description = "Compute mode of the workspace. Always Serverless: Azure rejects classic clusters and pools in it."
+  value       = azapi_resource.this.body.properties.computeMode
+}
