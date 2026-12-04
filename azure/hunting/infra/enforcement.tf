@@ -116,7 +116,8 @@ resource "databricks_sql_table" "analyst_view" {
 #   - does not see exactly the zz_isolation_test row of the canary view (so the filter is evaluated, not vacuous),
 #   - sees another tenant's row through any analyst view, or tenant_id through an unfiltered view,
 #   - finds anything in the analyst schema that this stack did not publish, or
-#   - holds any privilege on, or can see any object in, a pipeline or control schema.
+#   - holds any privilege on, or can see any object in, a pipeline or control schema, or
+#   - can create or use classic compute (compute.tf).
 #
 # The script lives in a Unity Catalog volume rather than the workspace tree: every workspace user can edit
 # /Workspace/Shared, and the job runs as a service principal. Only admins can write to the volume.
@@ -178,6 +179,10 @@ resource "databricks_job" "isolation_test" {
   name                = "hunt-isolation-test"
   max_concurrent_runs = 1
 
+  # Serverless (no cluster on the task). STANDARD: hourly check, nobody waits on it, and a start within minutes
+  # still lands well inside the hour.
+  performance_target = "STANDARD"
+
   run_as {
     service_principal_name = local.test_sp
   }
@@ -203,7 +208,7 @@ resource "databricks_job" "isolation_test" {
   environment {
     environment_key = "default"
     spec {
-      environment_version = "2"
+      environment_version = "5"
     }
   }
 
@@ -219,11 +224,12 @@ resource "databricks_job" "isolation_test" {
         "--tenant-views", join(",", [for k, v in var.analyst_views : k if v.tenant_scoped]),
         "--shared-views", join(",", [for k, v in var.analyst_views : k if !v.tenant_scoped]),
         "--denied-schemas", join(",", concat(local.pipeline_schemas, ["control"])),
+        "--require-serverless-only",
       ]
     }
   }
 
-  depends_on = [databricks_grants.analyst, databricks_grants.enforcement, databricks_grants.enforcement_volume]
+  depends_on = [databricks_grants.analyst, databricks_grants.enforcement, databricks_grants.enforcement_volume, databricks_entitlements.serverless_only]
 }
 
 resource "databricks_permissions" "isolation_test_job" {

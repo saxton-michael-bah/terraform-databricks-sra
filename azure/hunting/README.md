@@ -5,7 +5,7 @@ is separate from the pipeline bundle: **this stack decides who can see what; the
 
 ```
 azure/tf          SRA platform: hub, firewall, workspace, CMK, logging    (apply first)
-azure/hunting/infra   this stack: catalog, identities, grants, egress, analyst views, isolation test
+azure/hunting/infra   this stack: catalog, identities, grants, serverless egress policy, analyst views, isolation test
 <pipeline bundle>     separate repo: ingestion and transformation pipelines
 ```
 
@@ -43,7 +43,9 @@ All customers' telemetry lives in shared tables clustered by `tenant_id`. Isolat
   - does not see exactly the test tenant's row in the canary view (so a filter that denies everything also fails),
   - sees any other tenant's row through an analyst view, or a `tenant_id` column through an unfiltered view,
   - finds anything in `analyst` this stack did not publish, or
-  - holds any privilege on, or sees any table or volume in, a pipeline or control schema.
+  - holds any privilege on, or sees any table or volume in, a pipeline or control schema, or
+  - can create or use classic compute: a cluster or pool entitlement (its own or a group's), a usable cluster policy,
+    or a visible cluster or instance pool.
 
   Its script lives in a Unity Catalog volume only admins can write, not in `/Workspace/Shared` (which every workspace
   user can edit), because the job runs as a service principal.
@@ -60,8 +62,44 @@ Read `terraform output pipeline_bundle_inputs`.
 4. Set `tenant_id` from the registry entry of the source the row was read from, **never from the payload**. Keep the
    payload's own tenant claim in a separate column so mismatches can be investigated.
 5. Every tenant-bearing table has a non-null `tenant_id` column and clusters on `tenant_id` and event time.
-6. Run on classic compute: egress leaves through the SRA firewall, which allows only enabled tenants' Event Hubs hosts
-   (port 9093) and the Entra token endpoint.
+6. Run on serverless compute only (serverless pipelines or jobs). Hunting principals cannot create or use classic
+   compute. Serverless egress is limited by this stack's network policy to SRA's spoke allowlist, the Entra token
+   endpoint and enabled tenants' Event Hubs namespaces.
+   - Pipelines set `serverless: true` and have no `clusters` block. Jobs leave out every cluster setting and take
+     libraries from a job `environments` entry, with pinned versions.
+   - Python dependencies are installed from PyPI, which the network policy allows only if SRA's `allowed_fqdns`
+     includes it.
+   - Streams use `availableNow` triggers (serverless has no `processingTime` trigger). For always-on ingestion, use a
+     continuous pipeline, run by a continuous job so its performance mode applies.
+   - Set `performance_target` on the job that runs each pipeline: `STANDARD` for batch work, `PERFORMANCE_OPTIMIZED`
+     only where detection latency has a stated target.
+
+## Serverless only
+
+Everything runs on serverless: the analyst warehouse, the isolation test and the pipeline bundle. Classic compute is
+blocked for every hunting principal (`compute.tf`):
+
+- Entitlements on the pod groups, `hunt-fleet`, `hunt-platform` and `hunt-isolation-test` are set authoritatively, without
+  cluster or instance pool creation.
+- The plan fails if the workspace `users` group, which every hunting principal inherits from, can create clusters or
+  pools.
+- This stack creates and grants no cluster policies, clusters or pools. The isolation test fails if its principal can
+  use any.
+
+Egress is controlled by the spoke's serverless network policy, which this stack owns (`egress.tf`). It copies SRA's
+spoke allowlist and ingress rules from `spoke_platform.serverless_egress` and adds the Entra token endpoint and the
+Event Hubs namespace of each enabled tenant. SRA still binds the workspace to it:
+
+1. Apply this stack. It creates `np-<suffix>-hunt` (output `network_policy_id`) and warns that the spoke is not bound
+   to it yet.
+2. In the SRA tfvars set `spoke_network_policy_override = "<network_policy_id>"` and apply `azure/tf`.
+3. Re-apply this stack whenever SRA's `allowed_fqdns` or ingress settings change, so the copy stays current.
+
+The policy applies to the whole workspace: any serverless workload in the spoke can reach enabled tenants' Event Hubs
+namespaces. Reading a hub still requires the ingest app's secret. Only `hunt-platform` has an ACL on its secret scope, but every
+admin of the spoke workspace can grant themselves access to any secret scope and edit jobs that run as the pipeline
+identity, so spoke workspace admins are inside the all-tenant boundary. Assign that role through the same just-in-time
+process as the fleet group.
 
 ## Onboarding a customer
 
@@ -73,7 +111,8 @@ Read `terraform output pipeline_bundle_inputs`.
      --role "Azure Event Hubs Data Receiver" --scope <event hub resource ID>
    ```
    No subscription-level role is needed, and the customer can revoke access at any time.
-2. Us: add the tenant to `tenants` (and the pod), apply. Egress, registry and analyst access follow.
+2. Us: add the tenant to `tenants` (and the pod), apply. Egress (the network policy), registry and analyst access
+   follow. Network policy changes reach serverless compute within about ten minutes.
 
 ## Offboarding a customer
 
@@ -99,8 +138,12 @@ If SCIM or the account console already created any of the groups (`hunt-pod-<pod
 `terraform import 'databricks_group.fleet' <group id>`, or the apply fails on a name conflict.
 
 Things to confirm on the first deployment:
-- The firewall application rule for Event Hubs on port 9093 (TLS SNI match). If it is rejected, switch to a network
-  rule with FQDNs and enable DNS proxy on the firewall policy.
+- Serverless egress to Event Hubs on port 9093 (Kafka). Databricks does not document port limits for network policy
+  destinations. Test with the first tenant, and watch the denials in `system.access.outbound_network`. If 9093 is
+  blocked, read the hub over AMQP on WebSockets (443) instead.
+- The isolation test reads the entitlements of each group its principal belongs to. If the workspace refuses that to
+  a non-admin service principal, the test fails with "cannot read entitlements of group"; fix that before relying on
+  the hourly alert.
 - Group membership: add analysts to `hunt-pod-<pod>`. Never add anyone to `hunt-pod-isolation-test` or
   `hunt-pod-isolation-other`.
 - The registry and test script are written through the Files API to the catalog's storage, which has public network

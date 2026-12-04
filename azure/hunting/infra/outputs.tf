@@ -13,6 +13,11 @@ output "analyst_warehouse_id" {
   value       = databricks_sql_endpoint.hunt.id
 }
 
+output "network_policy_id" {
+  description = "Serverless network policy for the spoke. Set spoke_network_policy_override to this in the SRA tfvars."
+  value       = databricks_account_network_policy.hunt.network_policy_id
+}
+
 output "pipeline_bundle_inputs" {
   description = "What the pipeline bundle needs: where to write, the registry to build tenant flows from, and the identity to run as"
   value = {
@@ -23,5 +28,6 @@ output "pipeline_bundle_inputs" {
     secret_scope       = databricks_secret_scope.hunting.name
     client_secret_key  = databricks_secret.ingest_client_secret.key
     egress_allowed_for = keys(local.enabled_tenants)
+    compute            = "serverless"
   }
 }

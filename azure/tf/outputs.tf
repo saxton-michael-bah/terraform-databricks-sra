@@ -71,5 +71,17 @@ output "spoke_platform" {
     # read these keys still plan; their firewall rules are not created.
     firewall_policy_id = null
     egress_ip_group_id = null
+
+    # Serverless egress. An add-on that owns the spoke's network policy (spoke_network_policy_override) copies these
+    # so the spoke keeps SRA's allowlist and ingress rules. sra_managed is false when the spoke's base policy is
+    # existing_network_policy_id, whose contents SRA does not know.
+    serverless_egress = {
+      sra_managed     = var.create_hub || var.create_spoke_network_policy
+      sra_policy_id   = local.spoke_sra_network_policy_id
+      bound_policy_id = local.spoke_network_policy_id
+      allowed_domains = local.spoke_np_allowed_domains
+      ingress         = local.network_policy_ingress
+      ingress_dry_run = local.network_policy_ingress_dry_run
+    }
   }
 }

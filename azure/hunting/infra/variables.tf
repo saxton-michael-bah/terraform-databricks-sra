@@ -129,12 +129,6 @@ variable "ingest_secret_rotation_days" {
   default     = 90
 }
 
-variable "egress_rule_collection_priority" {
-  type        = number
-  description = "(Optional) Priority of the firewall rule collection group that allows the pipeline to reach customer event hubs. SRA uses 200 (hub) and 300 (BYO spoke)."
-  default     = 400
-}
-
 variable "resource_lock_enabled" {
   type        = bool
   description = "(Optional) Add a CanNotDelete lock to the hunting storage account"

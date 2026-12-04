@@ -61,7 +61,7 @@ module "spoke_workspace" {
 
   # Account parameters
   ncc_id                   = local.spoke_ncc_id
-  network_policy_id        = var.create_hub ? module.hub[0].network_policy_id : (var.create_spoke_network_policy ? databricks_account_network_policy.spoke[0].network_policy_id : var.existing_network_policy_id)
+  network_policy_id        = local.spoke_network_policy_id
   metastore_id             = var.create_hub ? module.hub[0].metastore_id : var.databricks_metastore_id
   provisioner_principal_id = data.azurerm_client_config.current.object_id
 }
@@ -127,6 +127,10 @@ module "spoke_catalog" {
 # This is only used when create_hub = false and create_spoke_network_policy = true.
 
 locals {
+  # The policy SRA would bind the spoke to, and the one it is bound to (an add-on stack's policy when overridden).
+  spoke_sra_network_policy_id = var.create_hub ? module.hub[0].network_policy_id : (var.create_spoke_network_policy ? databricks_account_network_policy.spoke[0].network_policy_id : var.existing_network_policy_id)
+  spoke_network_policy_id     = var.spoke_network_policy_override != null ? var.spoke_network_policy_override : local.spoke_sra_network_policy_id
+
   spoke_np_allowed_domains = [for dest in var.allowed_fqdns : dest if !startswith(dest, "*.")]
   spoke_np_allowed_destinations = [
     for dest in local.spoke_np_allowed_domains :

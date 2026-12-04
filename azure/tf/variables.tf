@@ -339,6 +339,15 @@ variable "create_spoke_network_policy" {
   }
 }
 
+# Lets an add-on stack (for example azure/hunting) own the spoke's serverless egress allowlist. The add-on creates a
+# policy that copies spoke_platform.serverless_egress and adds its own destinations; SRA keeps owning the binding, so
+# switching never leaves the spoke on the account's default policy. Apply the add-on first, then set this and apply SRA.
+variable "spoke_network_policy_override" {
+  type        = string
+  description = "(Optional) ID of a network policy managed by an add-on stack to bind the spoke workspace to, instead of the SRA spoke policy. The policy must already exist."
+  default     = null
+}
+
 # ------------------------------------------------------------------
 # Context-based ingress control
 # Restricts which public IP ranges can reach the workspaces governed by SRA-managed network policies (the spoke

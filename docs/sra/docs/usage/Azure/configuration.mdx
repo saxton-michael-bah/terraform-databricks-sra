@@ -620,6 +620,17 @@ existing_ncc_id             = "your-ncc-id"
 
 Allowed egress destinations are sourced from `allowed_fqdns`
 
+### spoke_network_policy_override
+
+**Type:** `string`
+**Default:** `null`
+
+Binds the spoke workspace to a network policy owned by an add-on stack, such as `azure/hunting/infra`, instead of the SRA spoke policy. The add-on copies `spoke_platform.serverless_egress` (SRA's allowlist and ingress rules) into its policy and adds its own destinations. SRA keeps managing the binding, so the spoke never falls back to the account default policy. The policy must exist before you set this: apply the add-on first.
+
+```hcl
+spoke_network_policy_override = "np-<suffix>-hunt"
+```
+
 <Admonition type="warning" title="Validation Rules">
 
 - `create_spoke_firewall_rules = true` requires `existing_firewall_policy_id`

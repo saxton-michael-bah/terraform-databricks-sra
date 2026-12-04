@@ -1,0 +1,157 @@
+<mxGraphModel adaptiveColors="auto" grid="1" gridSize="10" page="1" pageWidth="1920" pageHeight="1100">
+  <root>
+    <mxCell id="0"/>
+    <mxCell id="1" parent="0"/>
+    <mxCell id="title" value="&lt;b>Managed hunting: tenant isolation enforcement&lt;/b> (azure/hunting/infra)&lt;br>&lt;font style='font-size:12px'>This stack decides who can see what; the pipeline bundle only moves data. Isolation fails closed. Serverless only: hunting principals cannot create or use classic compute.&lt;/font>" style="text;html=1;align=left;verticalAlign=middle;fontSize=20;" vertex="1" parent="1">
+      <mxGeometry x="20" y="10" width="1200" height="56" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="cust" value="Customer Azure tenant (one per customer)" style="swimlane;whiteSpace=wrap;html=1;startSize=30;fillColor=#ffe6cc;strokeColor=#d79b00;fontStyle=1;container=1;collapsible=0;rounded=1;" vertex="1" parent="1">
+      <mxGeometry x="20" y="80" width="300" height="340" as="geometry"/>
+    </mxCell>
+    <mxCell id="xdr" value="&lt;b>Defender XDR&lt;/b>&lt;br>streaming API" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#d79b00;fontSize=11;" vertex="1" parent="cust">
+      <mxGeometry x="20" y="45" width="260" height="50" as="geometry"/>
+    </mxCell>
+    <mxCell id="eh" value="&lt;b>Event Hubs namespace + hub&lt;/b>&lt;br>consumer group databricks-hunt&lt;br>Kafka/TLS :9093" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#d79b00;fontSize=11;" vertex="1" parent="cust">
+      <mxGeometry x="20" y="135" width="260" height="70" as="geometry"/>
+    </mxCell>
+    <mxCell id="custsp" value="&lt;b>Service principal of our ingest app&lt;/b>&lt;br>Azure Event Hubs Data Receiver&lt;br>on this one hub only; customer can revoke" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#d79b00;fontSize=11;" vertex="1" parent="cust">
+      <mxGeometry x="20" y="245" width="260" height="70" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="ent" value="Our Entra tenant" style="swimlane;whiteSpace=wrap;html=1;startSize=30;fillColor=#dae8fc;strokeColor=#6c8ebf;fontStyle=1;container=1;collapsible=0;rounded=1;" vertex="1" parent="1">
+      <mxGeometry x="20" y="460" width="300" height="250" as="geometry"/>
+    </mxCell>
+    <mxCell id="app" value="&lt;b>Multi-tenant ingest app&lt;/b>&lt;br>AzureADMultipleOrgs&lt;br>client secret rotated every N days" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf;fontSize=11;" vertex="1" parent="ent">
+      <mxGeometry x="20" y="45" width="260" height="70" as="geometry"/>
+    </mxCell>
+    <mxCell id="tok" value="&lt;b>Entra token endpoint&lt;/b>&lt;br>login.microsoftonline.com (.us for Gov)&lt;br>/&amp;lt;customer tenant&amp;gt;/oauth2/v2.0/token" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf;fontSize=11;" vertex="1" parent="ent">
+      <mxGeometry x="20" y="155" width="260" height="70" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="hub" value="Databricks account" style="swimlane;whiteSpace=wrap;html=1;startSize=30;fillColor=#f5f5f5;strokeColor=#666666;fontStyle=1;container=1;collapsible=0;rounded=1;" vertex="1" parent="1">
+      <mxGeometry x="380" y="80" width="260" height="215" as="geometry"/>
+    </mxCell>
+    <mxCell id="fw" value="&lt;b&gt;Serverless network policy&lt;/b&gt;&lt;br&gt;np-&amp;lt;suffix&amp;gt;-hunt (this stack)&lt;br&gt;bound to spoke by SRA override&lt;br&gt;&lt;br&gt;SRA spoke allowlist + login host&lt;br&gt;+ each enabled tenant's Event Hubs&lt;br&gt;&lt;i&gt;workspace-wide, RESTRICTED_ACCESS&lt;/i&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#666666;fontSize=11;" vertex="1" parent="hub">
+      <mxGeometry x="20" y="45" width="220" height="150" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="tf" value="Terraform: azure/hunting/infra" style="swimlane;whiteSpace=wrap;html=1;startSize=30;fillColor=#e1d5e7;strokeColor=#9673a6;fontStyle=1;container=1;collapsible=0;rounded=1;" vertex="1" parent="1">
+      <mxGeometry x="380" y="460" width="260" height="250" as="geometry"/>
+    </mxCell>
+    <mxCell id="tfnode" value="&lt;b>Single source of truth&lt;/b>&lt;br>var.tenants · var.pods · var.analyst_views&lt;br>&lt;br>Generates the network policy, registry.json, pod_tenants mapping, analyst views, authoritative UC grants, groups, service principals and the isolation test.&lt;br>&lt;br>&lt;i>Every new tenant, pod move or dataset is a reviewed change.&lt;/i>" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#9673a6;fontSize=11;" vertex="1" parent="tf">
+      <mxGeometry x="20" y="45" width="220" height="185" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="legend" value="&lt;b>Legend&lt;/b>&lt;br>━━ data / control flow&lt;br>&lt;font color='#b85450'>╍╍ denied: no grants (fail closed)&lt;/font>&lt;br>&lt;font color='#9673a6'>╍╍ managed by this Terraform stack&lt;/font>&lt;br>&lt;br>Isolation test fails and emails alert_email_addresses if the test SP does not see exactly zz_isolation_test in the canary, sees any other tenant or a tenant_id column via an unfiltered view, finds unpublished objects in analyst, or holds any privilege in pipeline or control schemas, or can use classic compute." style="text;html=1;align=left;verticalAlign=top;whiteSpace=wrap;fontSize=11;rounded=1;strokeColor=#999999;fillColor=#ffffff;spacing=8;" vertex="1" parent="1">
+      <mxGeometry x="20" y="750" width="620" height="140" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="spoke" value="SRA spoke Databricks workspace" style="swimlane;whiteSpace=wrap;html=1;startSize=30;fillColor=#ffffff;strokeColor=#333333;fontStyle=1;container=1;collapsible=0;rounded=1;" vertex="1" parent="1">
+      <mxGeometry x="700" y="80" width="1200" height="870" as="geometry"/>
+    </mxCell>
+    <mxCell id="pipe" value="&lt;b>Pipeline bundle&lt;/b> (separate repo)&lt;br>serverless, run as hunt-platform&lt;br>one flow per enabled tenant&lt;br>tenant_id from registry, never payload" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontSize=11;" vertex="1" parent="spoke">
+      <mxGeometry x="20" y="45" width="280" height="90" as="geometry"/>
+    </mxCell>
+    <mxCell id="secret" value="&lt;b>Secret scope hunting&lt;/b>&lt;br>ingest-client-secret&lt;br>READ: hunt-platform only" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=11;" vertex="1" parent="spoke">
+      <mxGeometry x="330" y="45" width="210" height="90" as="geometry"/>
+    </mxCell>
+    <mxCell id="wh" value="&lt;b>SQL warehouse hunt-analysts&lt;/b>&lt;br>serverless PRO&lt;br>CAN_USE: pods, fleet" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=11;" vertex="1" parent="spoke">
+      <mxGeometry x="570" y="45" width="250" height="90" as="geometry"/>
+    </mxCell>
+    <mxCell id="job" value="&lt;b>Job hunt-isolation-test&lt;/b>&lt;br>hourly at :45 UTC&lt;br>run as hunt-isolation-test&lt;br>on failure: email alert_email_addresses" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;" vertex="1" parent="spoke">
+      <mxGeometry x="850" y="45" width="330" height="90" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="cat" value="Catalog hunt · ISOLATED (bound to spoke only) · authoritative grants" style="swimlane;whiteSpace=wrap;html=1;startSize=30;fillColor=#f0f7ee;strokeColor=#82b366;fontStyle=1;container=1;collapsible=0;rounded=1;" vertex="1" parent="spoke">
+      <mxGeometry x="20" y="175" width="1160" height="490" as="geometry"/>
+    </mxCell>
+    <mxCell id="scpipe" value="raw · silver · detections · intel" style="swimlane;whiteSpace=wrap;html=1;startSize=26;fillColor=#f8cecc;strokeColor=#b85450;fontStyle=1;container=1;collapsible=0;" vertex="1" parent="cat">
+      <mxGeometry x="20" y="45" width="300" height="200" as="geometry"/>
+    </mxCell>
+    <mxCell id="pipetables" value="Shared tables, all tenants&lt;br>clustered by tenant_id + event time&lt;br>&lt;br>Write: hunt-platform&lt;br>Read: hunt-platform, hunt-fleet&lt;br>&lt;b>Pods: no grants&lt;/b>" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#b85450;fontSize=11;" vertex="1" parent="scpipe">
+      <mxGeometry x="15" y="40" width="270" height="140" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="sccontrol" value="control" style="swimlane;whiteSpace=wrap;html=1;startSize=26;fillColor=#e1d5e7;strokeColor=#9673a6;fontStyle=1;container=1;collapsible=0;" vertex="1" parent="cat">
+      <mxGeometry x="20" y="270" width="300" height="200" as="geometry"/>
+    </mxCell>
+    <mxCell id="pt" value="&lt;b>pod_tenants&lt;/b> (view)&lt;br>hunt-pod-&amp;lt;pod&amp;gt; ↔ tenant_id&lt;br>generated from var.tenants" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#9673a6;fontSize=11;" vertex="1" parent="sccontrol">
+      <mxGeometry x="15" y="40" width="270" height="65" as="geometry"/>
+    </mxCell>
+    <mxCell id="cfg" value="&lt;b>config&lt;/b> volume / registry.json&lt;br>tenants, hubs, Entra tenants, secret ref&lt;br>READ_VOLUME: hunt-platform" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#9673a6;fontSize=11;" vertex="1" parent="sccontrol">
+      <mxGeometry x="15" y="120" width="270" height="65" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="scanalyst" value="analyst (the only schema analysts read)" style="swimlane;whiteSpace=wrap;html=1;startSize=26;fillColor=#d5e8d4;strokeColor=#82b366;fontStyle=1;container=1;collapsible=0;" vertex="1" parent="cat">
+      <mxGeometry x="380" y="45" width="340" height="425" as="geometry"/>
+    </mxCell>
+    <mxCell id="tv" value="&lt;b>Tenant-scoped views&lt;/b>&lt;br>SELECT src.* FROM pipeline table src&lt;br>WHERE is_account_group_member('hunt-fleet')&lt;br>OR src.tenant_id is mapped in pod_tenants&lt;br>to a group the reader belongs to" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#82b366;fontSize=11;" vertex="1" parent="scanalyst">
+      <mxGeometry x="15" y="40" width="310" height="100" as="geometry"/>
+    </mxCell>
+    <mxCell id="uv" value="&lt;b>Unfiltered views&lt;/b>&lt;br>source must be intel (no tenant data)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#82b366;fontSize=11;" vertex="1" parent="scanalyst">
+      <mxGeometry x="15" y="160" width="310" height="60" as="geometry"/>
+    </mxCell>
+    <mxCell id="canary" value="&lt;b>zz_isolation_canary&lt;/b>&lt;br>same filter as tenant-scoped views" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#82b366;fontSize=11;" vertex="1" parent="scanalyst">
+      <mxGeometry x="15" y="240" width="310" height="60" as="geometry"/>
+    </mxCell>
+    <mxCell id="agrants" value="USE_SCHEMA, SELECT: hunt-pod-*, hunt-fleet&lt;br>Views read sources with the view owner's rights" style="text;html=1;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=11;fontStyle=2;" vertex="1" parent="scanalyst">
+      <mxGeometry x="15" y="320" width="310" height="80" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="scenf" value="enforcement" style="swimlane;whiteSpace=wrap;html=1;startSize=26;fillColor=#fff2cc;strokeColor=#d6b656;fontStyle=1;container=1;collapsible=0;" vertex="1" parent="cat">
+      <mxGeometry x="780" y="45" width="360" height="200" as="geometry"/>
+    </mxCell>
+    <mxCell id="script" value="&lt;b>scripts&lt;/b> volume / isolation_test.py&lt;br>written only by this stack (admins)&lt;br>READ_VOLUME: hunt-isolation-test" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#d6b656;fontSize=11;" vertex="1" parent="scenf">
+      <mxGeometry x="15" y="40" width="330" height="65" as="geometry"/>
+    </mxCell>
+    <mxCell id="cs" value="&lt;b>canary_source&lt;/b>&lt;br>zz_isolation_test · zz_isolation_other" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#d6b656;fontSize=11;" vertex="1" parent="scenf">
+      <mxGeometry x="15" y="120" width="330" height="60" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="storage" value="&lt;b>ADLS Gen2 storage + access connector&lt;/b> (SRA catalog module)&lt;br>CMK encryption · private endpoints + NCC rules&lt;br>public network access off · CanNotDelete lock&lt;br&gt;diagnostics → SRA Log Analytics" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=11;" vertex="1" parent="cat">
+      <mxGeometry x="780" y="300" width="360" height="100" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="ids" value="Databricks account identities (membership via SCIM; fleet and admins via Entra PIM)" style="swimlane;whiteSpace=wrap;html=1;startSize=30;fillColor=#fffbe6;strokeColor=#d6b656;fontStyle=1;container=1;collapsible=0;rounded=1;" vertex="1" parent="spoke">
+      <mxGeometry x="20" y="695" width="1160" height="155" as="geometry"/>
+    </mxCell>
+    <mxCell id="pods" value="&lt;b>hunt-pod-&amp;lt;pod&amp;gt;&lt;/b>&lt;br>analysts; see only tenants mapped to their pod" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#d6b656;fontSize=11;" vertex="1" parent="ids">
+      <mxGeometry x="20" y="45" width="210" height="90" as="geometry"/>
+    </mxCell>
+    <mxCell id="fleet" value="&lt;b>hunt-fleet&lt;/b>&lt;br>all tenants; SPs permanent,&lt;br>humans via PIM, time-limited" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#d6b656;fontSize=11;" vertex="1" parent="ids">
+      <mxGeometry x="250" y="45" width="210" height="90" as="geometry"/>
+    </mxCell>
+    <mxCell id="admins" value="&lt;b>hunt-platform-admins&lt;/b>&lt;br>ALL_PRIVILEGES on catalog&lt;br>break-glass: no standing members" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#d6b656;fontSize=11;" vertex="1" parent="ids">
+      <mxGeometry x="480" y="45" width="210" height="90" as="geometry"/>
+    </mxCell>
+    <mxCell id="psp" value="&lt;b>SP hunt-platform&lt;/b>&lt;br>runs pipelines, owns tables&lt;br>member of hunt-fleet" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#d6b656;fontSize=11;" vertex="1" parent="ids">
+      <mxGeometry x="710" y="45" width="210" height="90" as="geometry"/>
+    </mxCell>
+    <mxCell id="tsp" value="&lt;b>SP hunt-isolation-test&lt;/b>&lt;br>sole member of&lt;br>hunt-pod-isolation-test" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#d6b656;fontSize=11;" vertex="1" parent="ids">
+      <mxGeometry x="940" y="45" width="200" height="90" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="e1" value="telemetry" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;fontSize=10;endArrow=block;labelBackgroundColor=#ffffff;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="xdr" target="eh"><mxGeometry relative="1" as="geometry"></mxGeometry></mxCell>
+    <mxCell id="e2" value="customer creates SP for our app" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;fontSize=10;endArrow=block;labelBackgroundColor=#ffffff;;dashed=1;strokeColor=#6c8ebf;fontColor=#6c8ebf;exitX=0.5;exitY=0;exitDx=0;exitDy=0;entryX=0.5;entryY=1;entryDx=0;entryDy=0;" edge="1" parent="1" source="app" target="custsp"><mxGeometry relative="1" as="geometry"></mxGeometry></mxCell>
+    <mxCell id="e3" value="all serverless egress" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;fontSize=10;endArrow=block;labelBackgroundColor=#ffffff;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.3;entryDx=0;entryDy=0;" edge="1" parent="1" source="pipe" target="fw"><mxGeometry relative="1" as="geometry"></mxGeometry></mxCell>
+    <mxCell id="e4" value="Kafka/TLS :9093" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;fontSize=10;endArrow=block;labelBackgroundColor=#ffffff;exitX=0;exitY=0.7;exitDx=0;exitDy=0;entryX=1;entryY=0.214;entryDx=0;entryDy=0;" edge="1" parent="1" source="fw" target="eh"><mxGeometry relative="1" as="geometry"></mxGeometry></mxCell>
+    <mxCell id="e5" value="token :443" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;fontSize=10;endArrow=block;labelBackgroundColor=#ffffff;exitX=0;exitY=0.9;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="fw" target="tok"><mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="345" y="260"/><mxPoint x="345" y="650"/></Array></mxGeometry></mxCell>
+    <mxCell id="e7" value="READ" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;fontSize=10;endArrow=block;labelBackgroundColor=#ffffff;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="secret" target="pipe"><mxGeometry relative="1" as="geometry"></mxGeometry></mxCell>
+    <mxCell id="e8" value="registry.json" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;fontSize=10;endArrow=block;labelBackgroundColor=#ffffff;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=0.036;entryY=1;entryDx=0;entryDy=0;" edge="1" parent="1" source="cfg" target="pipe"><mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="730" y="677"/><mxPoint x="730" y="215"/></Array></mxGeometry></mxCell>
+    <mxCell id="e9" value="write" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;fontSize=10;endArrow=block;labelBackgroundColor=#ffffff;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.389;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="pipe" target="pipetables"><mxGeometry relative="1" as="geometry"></mxGeometry></mxCell>
+    <mxCell id="e10" value="owner's rights" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;fontSize=10;endArrow=block;labelBackgroundColor=#ffffff;exitX=1;exitY=0.357;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="pipetables" target="tv"><mxGeometry relative="1" as="geometry"></mxGeometry></mxCell>
+    <mxCell id="e11" value="intel only" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;fontSize=10;endArrow=block;labelBackgroundColor=#ffffff;exitX=1;exitY=0.786;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="pipetables" target="uv"><mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="1060" y="450"/><mxPoint x="1060" y="490"/></Array></mxGeometry></mxCell>
+    <mxCell id="e12" value="tenant filter" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;fontSize=10;endArrow=block;labelBackgroundColor=#ffffff;exitX=1;exitY=0.25;exitDx=0;exitDy=0;entryX=0;entryY=0.8;entryDx=0;entryDy=0;" edge="1" parent="1" source="pt" target="tv"><mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="1080" y="581"/><mxPoint x="1080" y="420"/></Array></mxGeometry></mxCell>
+    <mxCell id="e13" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;fontSize=10;endArrow=block;labelBackgroundColor=#ffffff;exitX=1;exitY=0.75;exitDx=0;exitDy=0;entryX=0;entryY=0.833;entryDx=0;entryDy=0;" edge="1" parent="1" source="pt" target="canary"><mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="1095" y="614"/><mxPoint x="1095" y="590"/></Array></mxGeometry></mxCell>
+    <mxCell id="e14" value="canary rows" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;fontSize=10;endArrow=block;labelBackgroundColor=#ffffff;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="cs" target="canary"><mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="1480" y="450"/><mxPoint x="1480" y="570"/></Array></mxGeometry></mxCell>
+    <mxCell id="e15" value="queries" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;fontSize=10;endArrow=block;labelBackgroundColor=#ffffff;exitX=0.24;exitY=1;exitDx=0;exitDy=0;entryX=0.676;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="wh" target="scanalyst"><mxGeometry relative="1" as="geometry"></mxGeometry></mxCell>
+    <mxCell id="e16" value="script" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;fontSize=10;endArrow=block;labelBackgroundColor=#ffffff;exitX=0.5;exitY=0;exitDx=0;exitDy=0;entryX=0.394;entryY=1;entryDx=0;entryDy=0;" edge="1" parent="1" source="script" target="job"><mxGeometry relative="1" as="geometry"></mxGeometry></mxCell>
+    <mxCell id="e17" value="probes canary + views" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;fontSize=10;endArrow=block;labelBackgroundColor=#ffffff;exitX=0.045;exitY=1;exitDx=0;exitDy=0;entryX=1;entryY=0.235;entryDx=0;entryDy=0;" edge="1" parent="1" source="job" target="scanalyst"><mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="1565" y="292"/><mxPoint x="1460" y="292"/><mxPoint x="1460" y="400"/></Array></mxGeometry></mxCell>
+    <mxCell id="e18" value="SELECT via warehouse" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;fontSize=10;endArrow=block;labelBackgroundColor=#ffffff;exitX=0.905;exitY=0;exitDx=0;exitDy=0;entryX=0.5;entryY=1;entryDx=0;entryDy=0;" edge="1" parent="1" source="pods" target="scanalyst"><mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="930" y="760"/><mxPoint x="1270" y="760"/></Array></mxGeometry></mxCell>
+    <mxCell id="e19" value="no grants on pipeline or control schemas" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;fontSize=10;endArrow=block;labelBackgroundColor=#ffffff;;dashed=1;strokeColor=#b85450;fontColor=#b85450;endArrow=cross;exitX=0.5;exitY=0;exitDx=0;exitDy=0;entryX=0.35;entryY=1;entryDx=0;entryDy=0;" edge="1" parent="1" source="pods" target="sccontrol"><mxGeometry relative="1" as="geometry"></mxGeometry></mxCell>
+    <mxCell id="e20" value="run_as" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;fontSize=10;endArrow=block;labelBackgroundColor=#ffffff;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0.97;entryY=1;entryDx=0;entryDy=0;" edge="1" parent="1" source="tsp" target="job"><mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="1870" y="865"/></Array></mxGeometry></mxCell>
+    <mxCell id="e22" value="network policy" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;fontSize=10;endArrow=block;labelBackgroundColor=#ffffff;;dashed=1;strokeColor=#9673a6;fontColor=#9673a6;exitX=0.5;exitY=0;exitDx=0;exitDy=0;entryX=0.5;entryY=1;entryDx=0;entryDy=0;" edge="1" parent="1" source="tfnode" target="fw"><mxGeometry relative="1" as="geometry"></mxGeometry></mxCell>
+    <mxCell id="e23" value="views, mapping, registry, grants" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;fontSize=10;endArrow=block;labelBackgroundColor=#ffffff;;dashed=1;strokeColor=#9673a6;fontColor=#9673a6;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.36;entryDx=0;entryDy=0;" edge="1" parent="1" source="tfnode" target="sccontrol"><mxGeometry relative="1" as="geometry"></mxGeometry></mxCell>
+  </root>
+</mxGraphModel>

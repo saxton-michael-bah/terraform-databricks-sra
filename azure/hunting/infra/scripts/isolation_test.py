@@ -15,6 +15,37 @@ def csv(value: str) -> list[str]:
     return [v for v in value.split(",") if v]
 
 
+def classic_compute_failures() -> list[str]:
+    from databricks.sdk import WorkspaceClient
+
+    w = WorkspaceClient()
+    found: list[str] = []
+    classic = {"allow-cluster-create", "allow-instance-pool-create"}
+
+    me = w.current_user.me()
+    for e in me.entitlements or []:
+        if e.value in classic:
+            found.append(f"test principal holds entitlement {e.value}")
+    for g in me.groups or []:
+        try:
+            group = w.groups.get(g.value)
+        except Exception as exc:  # an unreadable group must not pass silently
+            found.append(f"cannot read entitlements of group {g.display}: {exc}")
+            continue
+        for e in group.entitlements or []:
+            if e.value in classic:
+                found.append(f"group {g.display} grants {e.value}")
+
+    # Each of these lists only what the caller may use.
+    for p in w.cluster_policies.list():
+        found.append(f"cluster policy {p.name} ({p.policy_id}) is usable")
+    for c in w.clusters.list():
+        found.append(f"cluster {c.cluster_name} ({c.cluster_id}) is visible")
+    for ip in w.instance_pools.list():
+        found.append(f"instance pool {ip.instance_pool_name} ({ip.instance_pool_id}) is visible")
+    return found
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--catalog", required=True)
@@ -23,6 +54,7 @@ def main() -> int:
     parser.add_argument("--tenant-views", type=csv, default=[])
     parser.add_argument("--shared-views", type=csv, default=[])
     parser.add_argument("--denied-schemas", type=csv, default=[])
+    parser.add_argument("--require-serverless-only", action="store_true")
     args = parser.parse_args()
 
     spark = SparkSession.builder.getOrCreate()
@@ -80,13 +112,20 @@ def main() -> int:
             for r in rows(f"SELECT {schema_col} AS s, {name_col} AS n FROM {info}.{view} WHERE {schema_col} IN ({schemas})"):
                 failures.append(f"{r.s}.{r.n}: visible to the test principal")
 
+    # 6. No classic compute: hunting runs only on serverless, whose egress the hunting network policy controls. Classic
+    #    compute would leave through another path. The test principal belongs to the same workspace users group as
+    #    every hunting principal, so an entitlement or policy granted to that group shows up here too.
+    if args.require_serverless_only:
+        failures.extend(classic_compute_failures())
+
     if failures:
         print("Tenant isolation test FAILED:\n  " + "\n  ".join(failures), file=sys.stderr)
         return 1
 
     print(
         f"Tenant isolation holds: canary, {len(args.tenant_views)} tenant-scoped views, "
-        f"{len(args.shared_views)} unfiltered views, {len(args.denied_schemas)} restricted schemas."
+        f"{len(args.shared_views)} unfiltered views, {len(args.denied_schemas)} restricted schemas"
+        + (", no classic compute." if args.require_serverless_only else ".")
     )
     return 0
 

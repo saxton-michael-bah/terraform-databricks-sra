@@ -1,46 +1,57 @@
-# Per-tenant egress. The ingestion pipeline runs on classic compute in the spoke VNet, so its traffic leaves through the
-# SRA firewall. Only the event hub namespaces of enabled tenants, and the Entra token endpoint, are allowed.
+# Per-tenant egress. Everything in this stack runs on serverless compute, so egress is controlled by the spoke
+# workspace's serverless network policy, not the SRA firewall. This stack owns that policy: it copies SRA's spoke
+# allowlist and ingress rules (spoke_platform.serverless_egress) and adds the Entra token endpoint and the Event Hubs
+# namespaces of enabled tenants. Onboarding or offboarding a tenant changes this policy and nothing in azure/tf.
 #
-# Event Hubs speaks Kafka over TLS on 9093. Application rules match the TLS SNI, so the namespace host is allowed
-# without enabling the firewall's DNS proxy. Verify this on the first tenant; if the firewall rejects it, use a network
-# rule with destination_fqdns and enable DNS proxy on the firewall policy instead.
+# SRA keeps owning the workspace binding. After the first apply here, set spoke_network_policy_override to
+# network_policy_id (an output of this stack) in the SRA tfvars and apply azure/tf. Until then the spoke stays on SRA's
+# policy and ingestion cannot reach customer event hubs; the check below warns on every plan.
 #
-# No rule collection group is created unless the SRA provides both the firewall policy and the IP group of the
-# workspace subnets; otherwise allow the same destinations on your own egress control.
+# The policy is workspace-wide: every serverless workload in the spoke, not only the pipeline, can reach enabled
+# tenants' Event Hubs namespaces. Only hunt-platform can read the ingest app's secret, which is what reading a hub
+# requires.
 
-resource "azurerm_firewall_policy_rule_collection_group" "tenant_egress" {
-  count = local.platform.firewall_policy_id != null && local.platform.egress_ip_group_id != null ? 1 : 0
+locals {
+  egress = local.platform.serverless_egress
 
-  name               = "managed-hunting-tenant-egress"
-  firewall_policy_id = local.platform.firewall_policy_id
-  priority           = var.egress_rule_collection_priority
+  hunt_allowed_domains = distinct(concat(
+    local.egress.allowed_domains,
+    [local.login_host],
+    [for t in values(local.enabled_tenants) : t.eventhub_fqdn],
+  ))
+}
 
-  application_rule_collection {
-    name     = "managed-hunting-ingest"
-    priority = 100
-    action   = "Allow"
+resource "databricks_account_network_policy" "hunt" {
+  provider = databricks.account
 
-    rule {
-      name              = "entra-token-endpoint"
-      source_ip_groups  = [local.platform.egress_ip_group_id]
-      destination_fqdns = [local.login_host]
-      protocols {
-        type = "Https"
-        port = 443
+  network_policy_id = "np-${local.platform.resource_suffix}-hunt"
+  account_id        = local.platform.databricks_account_id
+  egress = {
+    network_access = {
+      restriction_mode = "RESTRICTED_ACCESS"
+      allowed_internet_destinations = [for d in local.hunt_allowed_domains : {
+        destination               = d
+        internet_destination_type = "DNS_NAME"
+      }]
+      policy_enforcement = {
+        enforcement_mode = "ENFORCED"
       }
     }
+  }
+  ingress         = local.egress.ingress
+  ingress_dry_run = local.egress.ingress_dry_run
 
-    dynamic "rule" {
-      for_each = local.enabled_tenants
-      content {
-        name              = "eventhub-${rule.key}"
-        source_ip_groups  = [local.platform.egress_ip_group_id]
-        destination_fqdns = [rule.value.eventhub_fqdn]
-        protocols {
-          type = "Https"
-          port = 9093
-        }
-      }
+  lifecycle {
+    precondition {
+      condition     = local.egress.sra_managed
+      error_message = "The spoke uses existing_network_policy_id, whose allowlist SRA does not know, so this stack cannot copy it. Add the login host and tenants' Event Hubs namespaces to that policy yourself, or let SRA manage the spoke policy."
     }
+  }
+}
+
+check "spoke_bound_to_hunt_policy" {
+  assert {
+    condition     = local.egress.bound_policy_id == databricks_account_network_policy.hunt.network_policy_id
+    error_message = "The spoke workspace is bound to ${coalesce(local.egress.bound_policy_id, "the account default policy")}, not ${databricks_account_network_policy.hunt.network_policy_id}. Set spoke_network_policy_override = \"${databricks_account_network_policy.hunt.network_policy_id}\" in the SRA tfvars and apply azure/tf, or ingestion cannot reach customer event hubs."
   }
 }

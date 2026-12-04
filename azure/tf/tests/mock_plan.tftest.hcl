@@ -447,6 +447,32 @@ run "plan_test_ingress_control_default_off" {
   }
 }
 
+# An add-on stack's policy replaces the SRA spoke policy in the workspace binding; the output still reports SRA's
+# policy and allowlist so the add-on can copy them.
+run "plan_test_spoke_network_policy_override" {
+  state_key = "spoke_network_policy_override"
+  command   = plan
+  variables {
+    resource_suffix               = "npoverride"
+    spoke_network_policy_override = "np-npoverride-hunt"
+    allowed_fqdns                 = ["pypi.org", "*.pythonhosted.org"]
+    workspace_vnet = {
+      cidr     = "10.1.0.0/20"
+      new_bits = null
+    }
+  }
+
+  assert {
+    condition     = local.spoke_network_policy_id == "np-npoverride-hunt" && output.spoke_platform.serverless_egress.bound_policy_id == "np-npoverride-hunt"
+    error_message = "The spoke must be bound to spoke_network_policy_override when it is set"
+  }
+
+  assert {
+    condition     = output.spoke_platform.serverless_egress.sra_managed && output.spoke_platform.serverless_egress.allowed_domains == ["pypi.org"]
+    error_message = "serverless_egress must expose SRA's spoke allowlist (wildcards dropped, as in the SRA policy)"
+  }
+}
+
 # Enforced ingress restricts public access on the hub-managed network policies to the allowed IP ranges.
 run "plan_test_ingress_control_enforced" {
   state_key = "ingress_control_enforced"
