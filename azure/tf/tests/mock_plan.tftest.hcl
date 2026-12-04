@@ -751,3 +751,32 @@ run "plan_test_byo_hub_key_vault_rbac" {
     error_message = "Spoke key vault role assignments must be scoped to the managed disk key in the existing_cmk_ids key vault, not the whole vault"
   }
 }
+
+run "plan_test_log_alert_health" {
+  state_key = "log_alert_health"
+  command   = plan
+  variables {
+    alert_email_addresses = ["secops@example.com"]
+  }
+  assert {
+    condition     = length(azurerm_monitor_scheduled_query_rules_alert_v2.security) > 0
+    error_message = "Security log search alerts should be created when alert_email_addresses is set."
+  }
+  assert {
+    condition     = length(azurerm_monitor_activity_log_alert.log_alert_health) == 1
+    error_message = "A Resource Health alert should watch the security log search alert rules."
+  }
+  assert {
+    condition     = azurerm_monitor_activity_log_alert.log_alert_health[0].criteria[0].category == "ResourceHealth"
+    error_message = "The log search alert health alert should use the ResourceHealth category."
+  }
+}
+
+run "plan_test_no_log_alert_health_without_alerts" {
+  state_key = "no_log_alert_health"
+  command   = plan
+  assert {
+    condition     = length(azurerm_monitor_activity_log_alert.log_alert_health) == 0
+    error_message = "No health alert should be created when no log search alerts exist."
+  }
+}

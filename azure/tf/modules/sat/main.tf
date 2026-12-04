@@ -71,7 +71,10 @@ resource "databricks_grant" "sat_sp_catalog" {
 }
 
 module "sat" {
-  source = "git::https://github.com/databricks-industry-solutions/security-analysis-tool.git//terraform/common?ref=v0.6.0"
+  # Pinned to the commit of tag v0.6.0 (cf65caf): a tag can be moved, a commit cannot. This pins the Terraform only.
+  # The module still creates a workspace Git folder that tracks the repo's main branch and installs the dbl-sat-sdk
+  # PyPI package without a version, and both run next to the account-admin secret. Review them before enabling SAT.
+  source = "git::https://github.com/databricks-industry-solutions/security-analysis-tool.git//terraform/common?ref=cf65cafc5197694f61a75b4a596706418315abda"
 
   account_console_id   = var.databricks_account_id
   analysis_schema_name = "${var.catalog_name}.${var.schema_name}"

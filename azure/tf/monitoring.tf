@@ -242,6 +242,34 @@ resource "azurerm_monitor_activity_log_alert" "security" {
   depends_on = [azurerm_resource_group.spoke]
 }
 
+# The log search alerts skip query validation, and Azure Monitor disables a rule whose query fails for a week. Their
+# tables only appear after the first record, so a rule could be disabled before it ever fires. Resource Health reports a
+# failing rule as Degraded and a disabled one as Unavailable (for rules evaluated every 15 minutes or more often), so
+# alert on that: https://learn.microsoft.com/azure/azure-monitor/alerts/log-alert-rule-health
+resource "azurerm_monitor_activity_log_alert" "log_alert_health" {
+  count = length(local.log_alerts) > 0 ? 1 : 0
+
+  name                = "alert-log-alert-health-${local.monitoring_resource_suffix}"
+  resource_group_name = local.monitoring_resource_group_name
+  location            = "global"
+  scopes              = [for rule in azurerm_monitor_scheduled_query_rules_alert_v2.security : rule.id]
+  description         = "A security log search alert rule is failing or was disabled, so it can no longer fire."
+
+  criteria {
+    category = "ResourceHealth"
+
+    resource_health {
+      current = ["Degraded", "Unavailable"]
+    }
+  }
+
+  action {
+    action_group_id = azurerm_monitor_action_group.security[0].id
+  }
+
+  tags = var.tags
+}
+
 # ---------------
 # Resource locks
 # ---------------

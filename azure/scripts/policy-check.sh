@@ -65,14 +65,18 @@ if [ "$SCOPE" != "sra" ]; then
   if ! git -C "$LIB_DIR" cat-file -e "$LIB_REF^{commit}" 2>/dev/null; then
     git -C "$LIB_DIR" fetch --quiet origin "$LIB_REF"
   fi
-  git -C "$LIB_DIR" -c advice.detachedHead=false checkout --quiet "$LIB_REF"
+  # Export the pinned commit rather than using the clone's working tree, so local edits or untracked files in the
+  # cache cannot change which policies run.
+  mkdir -p "$WORK_DIR/policy-library"
+  git -C "$LIB_DIR" archive "$LIB_REF" policy | tar -x -C "$WORK_DIR/policy-library"
 fi
+LIB_POLICY="$WORK_DIR/policy-library/policy"
 
 case "$SCOPE" in
   sra)        POLICY_ARGS+=(-p "$SRA_POLICY") ;;
-  security)   POLICY_ARGS+=(-p "$LIB_DIR/policy/avmsec" -p "$LIB_DIR/policy/common" -p "$AVM_EXCEPTIONS") ;;
-  resiliency) POLICY_ARGS+=(-p "$LIB_DIR/policy/Azure-Proactive-Resiliency-Library-v2" -p "$LIB_DIR/policy/common") ;;
-  all)        POLICY_ARGS+=(-p "$SRA_POLICY" -p "$LIB_DIR/policy" -p "$AVM_EXCEPTIONS") ;;
+  security)   POLICY_ARGS+=(-p "$LIB_POLICY/avmsec" -p "$LIB_POLICY/common" -p "$AVM_EXCEPTIONS") ;;
+  resiliency) POLICY_ARGS+=(-p "$LIB_POLICY/Azure-Proactive-Resiliency-Library-v2" -p "$LIB_POLICY/common") ;;
+  all)        POLICY_ARGS+=(-p "$SRA_POLICY" -p "$LIB_POLICY" -p "$AVM_EXCEPTIONS") ;;
 esac
 
 cd "$WORK_DIR"
