@@ -1,0 +1,87 @@
+package sra.workspace_test
+
+import data.sra.fixtures as f
+import data.sra.workspace
+
+ws(overrides) := f.change(
+	"azurerm_databricks_workspace.this", "azurerm_databricks_workspace",
+	object.union(f.workspace, overrides),
+)
+
+option := f.change("databricks_workspace_network_option.this", "databricks_workspace_network_option", {})
+
+np(overrides) := f.change(
+	"databricks_account_network_policy.p", "databricks_account_network_policy",
+	object.union(f.network_policy, overrides),
+)
+
+egress(mode, enforcement) := {"egress": {"network_access": {
+	"restriction_mode": mode,
+	"policy_enforcement": {"enforcement_mode": enforcement},
+}}}
+
+test_compliant_workspace_passes if {
+	count(workspace.deny) == 0 with input as f.plan([ws({}), option, np({})])
+	count(workspace.warn) == 0 with input as f.plan([ws({}), option, np({})])
+}
+
+test_ws001_public_ip if {
+	changes := [ws({"custom_parameters": [{"no_public_ip": false}]}), option]
+	f.has(workspace.deny, "SRA-WS-001") with input as f.plan(changes)
+}
+
+test_ws002_standard_sku if {
+	f.has(workspace.deny, "SRA-WS-002") with input as f.plan([ws({"sku": "standard"}), option])
+}
+
+test_ws003_no_cmk if {
+	f.has(workspace.deny, "SRA-WS-003") with input as f.plan([ws({"customer_managed_key_enabled": false}), option])
+}
+
+test_ws004_missing_key if {
+	f.has(workspace.deny, "SRA-WS-004") with input as f.plan([ws({"managed_disk_cmk_key_vault_key_id": null}), option])
+}
+
+test_ws004_key_known_only_at_apply_passes if {
+	attr := "managed_disk_cmk_key_vault_key_id"
+	r := f.change_in(
+		"", "azurerm_databricks_workspace.this", "azurerm_databricks_workspace",
+		object.union(f.workspace, {attr: null}), {attr: true},
+	)
+	not f.has(workspace.deny, "SRA-WS-004") with input as f.plan([r, option])
+}
+
+test_ws005_public_back_end if {
+	changes := [ws({"network_security_group_rules_required": "AllRules"}), option]
+	f.has(workspace.deny, "SRA-WS-005") with input as f.plan(changes)
+}
+
+test_ws006_dbfs_firewall_off if {
+	changes := [ws({"default_storage_firewall_enabled": false}), option]
+	f.has(workspace.deny, "SRA-WS-006") with input as f.plan(changes)
+}
+
+test_ws007_no_network_option if f.has(workspace.deny, "SRA-WS-007") with input as f.plan([ws({})])
+
+test_ws008_full_egress if {
+	f.has(workspace.deny, "SRA-WS-008") with input as f.plan([np(egress("FULL_ACCESS", "ENFORCED"))])
+}
+
+test_ws009_dry_run if {
+	f.has(workspace.warn, "SRA-WS-009") with input as f.plan([np(egress("RESTRICTED_ACCESS", "DRY_RUN"))])
+}
+
+test_ws010_public_front_end_without_ingress if {
+	changes := [ws({"public_network_access_enabled": true}), option, np({})]
+	f.has(workspace.warn, "SRA-WS-010") with input as f.plan(changes)
+}
+
+test_ws010_public_front_end_with_ingress_passes if {
+	changes := [ws({"public_network_access_enabled": true}), option, np({"ingress": {"public_access": {}}})]
+	not f.has(workspace.warn, "SRA-WS-010") with input as f.plan(changes)
+}
+
+test_deleted_resources_ignored if {
+	r := json.patch(ws({"sku": "standard"}), [{"op": "replace", "path": "/change/actions", "value": ["delete"]}])
+	not f.has(workspace.deny, "SRA-WS-002") with input as f.plan([r])
+}

@@ -1,0 +1,5 @@
+# Regal (Rego linter) settings for azure/policy. Run: regal lint azure/policy
+ignore:
+  files:
+    # Vendored from Azure/policy-library-avm; lint our own policies only.
+    - Azure-Proactive-Resiliency-Library-v2/

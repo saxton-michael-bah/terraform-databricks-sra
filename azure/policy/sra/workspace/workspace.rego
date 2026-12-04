@@ -1,0 +1,105 @@
+# METADATA
+# title: Azure Databricks workspaces and Databricks account network policies
+package sra.workspace
+
+import data.sra.lib
+
+databricks_workspaces := lib.resources("azurerm_databricks_workspace")
+
+network_policies := lib.resources("databricks_account_network_policy")
+
+# SRA-WS-001: secure cluster connectivity, so cluster nodes get no public IPs.
+# METADATA
+# title: Blocking SRA workspace rules
+# scope: document
+# entrypoint: true
+deny contains lib.msg(
+	"SRA-WS-001", "SC-7", r,
+	"secure cluster connectivity must be on (custom_parameters.no_public_ip = true)",
+) if {
+	some r in databricks_workspaces
+	not r.change.after.custom_parameters[0].no_public_ip == true
+}
+
+# SRA-WS-002: Premium is required for private link, CMK and the access controls SRA relies on.
+deny contains lib.msg("SRA-WS-002", "AC-3", r, $"sku must be premium, got {r.change.after.sku}") if {
+	some r in databricks_workspaces
+	r.change.after.sku != "premium"
+}
+
+# SRA-WS-003: customer-managed keys and double encryption for workspace data at rest.
+deny contains lib.msg("SRA-WS-003", "SC-28", r, $"{attr} must be true") if {
+	some r in databricks_workspaces
+	some attr in ["customer_managed_key_enabled", "infrastructure_encryption_enabled"]
+	not r.change.after[attr] == true
+}
+
+# SRA-WS-004: the managed services and managed disk CMKs must be set (the key IDs are usually only known at apply).
+deny contains lib.msg("SRA-WS-004", "SC-12", r, $"{attr} must be set") if {
+	some r in databricks_workspaces
+	some attr in ["managed_services_cmk_key_vault_key_id", "managed_disk_cmk_key_vault_key_id"]
+	not lib.unknown(r, attr)
+	object.get(r.change.after, attr, null) == null
+}
+
+# SRA-WS-005: back-end private link only; the workspace must not need the Azure Databricks NSG rules.
+deny contains lib.msg(
+	"SRA-WS-005", "SC-7", r,
+	"network_security_group_rules_required must be NoAzureDatabricksRules (back-end private link)",
+) if {
+	some r in databricks_workspaces
+	r.change.after.network_security_group_rules_required != "NoAzureDatabricksRules"
+}
+
+# SRA-WS-006: the workspace root (DBFS) storage account must be behind its firewall and private endpoints.
+deny contains lib.msg("SRA-WS-006", "SC-7", r, "default_storage_firewall_enabled must be true") if {
+	some r in databricks_workspaces
+	not r.change.after.default_storage_firewall_enabled == true
+}
+
+# SRA-WS-007: each workspace must be bound to an account network policy (serverless egress control).
+deny contains text if {
+	options := count(lib.resources("databricks_workspace_network_option"))
+	workspaces := count(databricks_workspaces)
+	options < workspaces
+	text := concat(" ", [
+		$"SRA-WS-007 [NIST 800-53 SC-7(5)] {workspaces} workspace(s) but {options}",
+		"databricks_workspace_network_option(s): every workspace must be bound to a network policy",
+	])
+}
+
+# SRA-WS-008: serverless egress must be deny-by-default.
+deny contains lib.msg("SRA-WS-008", "SC-7(5)", r, $"egress restriction_mode must be RESTRICTED_ACCESS, got {mode}") if {
+	some r in network_policies
+	mode := r.change.after.egress.network_access.restriction_mode
+	mode != "RESTRICTED_ACCESS"
+}
+
+# SRA-WS-009: a restricted egress policy in dry-run mode only logs; it does not block.
+# METADATA
+# title: SRA workspace warnings
+# scope: document
+# entrypoint: true
+warn contains lib.msg(
+	"SRA-WS-009", "SC-7(5)", r,
+	$"egress enforcement_mode is {mode}; only ENFORCED blocks traffic",
+) if {
+	some r in network_policies
+	mode := r.change.after.egress.network_access.policy_enforcement.enforcement_mode
+	mode != "ENFORCED"
+}
+
+# SRA-WS-010: a public front end with no ingress restriction is reachable from any IP (Entra ID sign-in still applies).
+warn contains lib.msg(
+	"SRA-WS-010", "SC-7", r,
+	"front end is public and no network policy restricts ingress; set workspace_ingress_control or front-end private link",
+) if {
+	some r in databricks_workspaces
+	r.change.after.public_network_access_enabled == true
+	not any_ingress_restriction
+}
+
+any_ingress_restriction if {
+	some p in network_policies
+	p.change.after.ingress != null
+}
