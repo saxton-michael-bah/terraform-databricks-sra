@@ -20,6 +20,8 @@ AZURE_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 TF_DIR="$AZURE_DIR/tf"
 SRA_POLICY="$AZURE_DIR/policy/sra"
 AVM_EXCEPTIONS="$AZURE_DIR/policy/avmsec/exception.rego"
+# OPA capabilities without http.send and net.lookup_ip_addr, so no policy (ours or upstream) can make network calls.
+CAPABILITIES="$AZURE_DIR/policy/capabilities.json"
 LIB_DIR="${POLICY_LIBRARY_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/policy-library-avm}"
 LIB_REF="${POLICY_LIBRARY_REF:-c840dd700c58d47573aaa48446879c4fb62e1cbc}"
 
@@ -74,4 +76,4 @@ case "$SCOPE" in
 esac
 
 cd "$WORK_DIR"
-conftest test --all-namespaces --no-color "${POLICY_ARGS[@]}" tfplan.json
+conftest test --all-namespaces --no-color --capabilities "$CAPABILITIES" "${POLICY_ARGS[@]}" tfplan.json

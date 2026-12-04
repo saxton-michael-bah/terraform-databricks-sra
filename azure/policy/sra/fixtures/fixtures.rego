@@ -35,6 +35,16 @@ workspace := {
 	"public_network_access_enabled": false,
 }
 
+# body.properties of a compliant serverless workspace (azapi_resource, Microsoft.Databricks/workspaces).
+serverless_workspace_properties := {
+	"computeMode": "Serverless",
+	"publicNetworkAccess": "Disabled",
+	"encryption": {"entities": {"managedServices": {
+		"keySource": "Microsoft.Keyvault",
+		"keyVaultProperties": {"keyName": "k", "keyVaultUri": "https://kv.vault.azure.net/", "keyVersion": "1"},
+	}}},
+}
+
 network_policy := {
 	"egress": {"network_access": {
 		"restriction_mode": "RESTRICTED_ACCESS",

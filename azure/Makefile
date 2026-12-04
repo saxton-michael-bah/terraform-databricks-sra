@@ -8,8 +8,10 @@
 
 TRIVY_SEVERITY ?= MEDIUM,HIGH,CRITICAL
 SCOPE ?= all
+# OPA version embedded in the pinned conftest; policy/capabilities.json is generated from it.
+OPA_VERSION ?= 1.21.1
 
-.PHONY: policy policy-ci policy-lint policy-test trivy policy-plan
+.PHONY: policy policy-ci policy-lint policy-test trivy policy-plan policy-capabilities
 
 policy: policy-ci policy-plan
 
@@ -21,12 +23,14 @@ policy-lint:
 
 # Unit tests for the SRA rules.
 policy-test:
-	conftest verify --no-color -p policy/sra
+	conftest verify --no-color --capabilities policy/capabilities.json -p policy/sra
 
-# Scan the Terraform source. Inline #trivy:ignore comments only work on source, so scan tf/, not the plan.
+# Scan the Terraform source of both stacks. Inline #trivy:ignore comments only work on source, so scan it, not the plan.
 trivy:
 	trivy config --skip-version-check --quiet --misconfig-scanners terraform --exit-code 1 \
 		--severity $(TRIVY_SEVERITY) tf
+	trivy config --skip-version-check --quiet --misconfig-scanners terraform --exit-code 1 \
+		--severity $(TRIVY_SEVERITY) hunting/infra
 
 policy-plan:
 ifdef PLAN
@@ -36,3 +40,10 @@ else ifdef TFVARS
 else
 	$(error set TFVARS=<tfvars file> to plan, or PLAN=<plan file> to check an existing plan)
 endif
+
+# Regenerate policy/capabilities.json when upgrading conftest: OPA_VERSION must match `conftest --version`.
+policy-capabilities:
+	opa version | grep -q "Version: $(OPA_VERSION)$$" || { echo "need opa $(OPA_VERSION) on PATH" >&2; exit 1; }
+	opa capabilities --current \
+		| jq -c '.builtins |= map(select(.name != "http.send" and .name != "net.lookup_ip_addr"))' \
+		> policy/capabilities.json

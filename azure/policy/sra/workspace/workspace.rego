@@ -8,6 +8,16 @@ databricks_workspaces := lib.resources("azurerm_databricks_workspace")
 
 network_policies := lib.resources("databricks_account_network_policy")
 
+# Serverless workspaces are created through azapi (Microsoft.Databricks/workspaces with computeMode Serverless).
+serverless_workspaces := [r |
+	some r in lib.resources("azapi_resource")
+	startswith(r.change.after.type, "Microsoft.Databricks/workspaces@")
+]
+
+all_workspaces := array.concat(databricks_workspaces, serverless_workspaces)
+
+serverless_properties(r) := object.get(r.change.after, ["body", "properties"], {})
+
 # SRA-WS-001: secure cluster connectivity, so cluster nodes get no public IPs.
 # METADATA
 # title: Blocking SRA workspace rules
@@ -57,13 +67,15 @@ deny contains lib.msg("SRA-WS-006", "SC-7", r, "default_storage_firewall_enabled
 	not r.change.after.default_storage_firewall_enabled == true
 }
 
-# SRA-WS-007: each workspace must be bound to an account network policy (serverless egress control).
+# SRA-WS-007: each workspace, classic or serverless, must be bound to an account network policy (serverless egress
+# control). Counted per module, because each workspace module binds its own workspace.
 deny contains text if {
-	options := count(lib.resources("databricks_workspace_network_option"))
-	workspaces := count(databricks_workspaces)
+	some m in {lib.module_of(r) | some r in all_workspaces}
+	workspaces := count([r | some r in all_workspaces; lib.module_of(r) == m])
+	options := count(lib.resources_in("databricks_workspace_network_option", m))
 	options < workspaces
 	text := concat(" ", [
-		$"SRA-WS-007 [NIST 800-53 SC-7(5)] {workspaces} workspace(s) but {options}",
+		$"SRA-WS-007 [NIST 800-53 SC-7(5)] {m} has {workspaces} workspace(s) but {options}",
 		"databricks_workspace_network_option(s): every workspace must be bound to a network policy",
 	])
 }
@@ -73,6 +85,17 @@ deny contains lib.msg("SRA-WS-008", "SC-7(5)", r, $"egress restriction_mode must
 	some r in network_policies
 	mode := r.change.after.egress.network_access.restriction_mode
 	mode != "RESTRICTED_ACCESS"
+}
+
+# SRA-WS-011: the serverless workspace must encrypt managed services (notebooks, queries, secrets) with a CMK.
+deny contains lib.msg(
+	"SRA-WS-011", "SC-12", r,
+	"serverless workspace must encrypt managed services with a customer-managed key (properties.encryption)",
+) if {
+	some r in serverless_workspaces
+	not lib.unknown(r, "body")
+	key_source := object.get(serverless_properties(r), ["encryption", "entities", "managedServices", "keySource"], "")
+	key_source != "Microsoft.Keyvault"
 }
 
 # SRA-WS-009: a restricted egress policy in dry-run mode only logs; it does not block.
@@ -96,6 +119,15 @@ warn contains lib.msg(
 ) if {
 	some r in databricks_workspaces
 	r.change.after.public_network_access_enabled == true
+	not any_ingress_restriction
+}
+
+warn contains lib.msg(
+	"SRA-WS-010", "SC-7", r,
+	"front end is public and no network policy restricts ingress; set workspace_ingress_control or front-end private link",
+) if {
+	some r in serverless_workspaces
+	serverless_properties(r).publicNetworkAccess == "Enabled"
 	not any_ingress_restriction
 }
 

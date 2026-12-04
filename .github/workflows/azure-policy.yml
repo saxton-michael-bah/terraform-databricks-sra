@@ -8,6 +8,7 @@ on:
     paths:
       - 'azure/policy/**'
       - 'azure/tf/**'
+      - 'azure/hunting/infra/**'
       - 'azure/scripts/policy-check.sh'
       - 'azure/Makefile'
       - '.github/workflows/azure-policy.yml'
@@ -15,6 +16,7 @@ on:
     paths:
       - 'azure/policy/**'
       - 'azure/tf/**'
+      - 'azure/hunting/infra/**'
       - 'azure/scripts/policy-check.sh'
       - 'azure/Makefile'
       - '.github/workflows/azure-policy.yml'

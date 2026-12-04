@@ -53,6 +53,12 @@ deny contains lib.msg("SRA-NET-005", "SC-7", r, "firewall sku_tier must be Stand
 	r.change.after.sku_tier == "Basic"
 }
 
+# SRA-NET-007: the firewall is the only egress control for classic compute, so no allow rule may open everything.
+deny contains lib.msg("SRA-NET-007", "SC-7(5)", fr.r, $"{fr.kind} rule {fr.rule.name} allows any destination") if {
+	some fr in firewall_rules
+	open_destination(fr.rule)
+}
+
 # SRA-NET-006: Azure default outbound access gives subnets an implicit internet path that bypasses the firewall.
 # METADATA
 # title: SRA network warnings
@@ -65,6 +71,20 @@ warn contains lib.msg(
 	some r in lib.resources("azurerm_subnet")
 	not r.change.after.name in platform_subnets
 	r.change.after.default_outbound_access_enabled == true
+}
+
+# SRA-NET-008: a whole-service tag lets classic compute send data to any account in the region, including ones outside
+# your organisation. Narrow it with a service endpoint policy or per-account FQDN rules.
+warn contains lib.msg("SRA-NET-008", "AC-4", fr.r, text) if {
+	some fr in firewall_rules
+	fr.kind == "network"
+	some d in fr.rule.destination_addresses
+	split(d, ".")[0] in data_service_tags
+	protocols := concat("/", fr.rule.protocols)
+	text := concat(" ", [
+		$"network rule {fr.rule.name} allows every {d} endpoint in the region ({protocols});",
+		"data can leave to accounts outside your organisation",
+	])
 }
 
 # Azure-managed subnets that need their own internet path.
@@ -84,3 +104,24 @@ databricks_delegated(subnet) if {
 module_label("") := "root module"
 
 module_label(m) := m if m != ""
+
+# Allow rules in firewall policy rule collection groups, one entry per rule.
+firewall_rules contains {"r": r, "kind": kind, "rule": rule} if {
+	some r in lib.resources("azurerm_firewall_policy_rule_collection_group")
+	some kind in ["network", "application"]
+	some collection in r.change.after[$"{kind}_rule_collection"]
+	collection.action == "Allow"
+	some rule in collection.rule
+}
+
+any_destinations := {"*", "0.0.0.0/0", "Internet", "AzureCloud"}
+
+open_destination(rule) if {
+	some d in object.get(rule, "destination_addresses", [])
+	d in any_destinations
+}
+
+open_destination(rule) if "*" in object.get(rule, "destination_fqdns", [])
+
+# Azure service tags that cover every customer's data endpoints in a region, not only your own.
+data_service_tags := {"Storage", "EventHub", "Sql", "AzureCosmosDB", "ServiceBus", "AzureDataLake"}

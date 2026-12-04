@@ -95,3 +95,47 @@ test_net006_firewall_subnet_exempt if {
 	})
 	not f.has(network.warn, "SRA-NET-006") with input as f.plan([s])
 }
+
+rule_group(kind, rule) := f.change(
+	"azurerm_firewall_policy_rule_collection_group.g",
+	"azurerm_firewall_policy_rule_collection_group",
+	{$"{kind}_rule_collection": [{"name": "c", "action": "Allow", "rule": [rule]}]},
+)
+
+net_rule(destinations) := {
+	"name": "r",
+	"protocols": ["TCP"],
+	"destination_addresses": destinations,
+	"destination_ports": ["443"],
+}
+
+test_net007_network_rule_to_any if {
+	f.has(network.deny, "SRA-NET-007") with input as f.plan([rule_group("network", net_rule(["*"]))])
+}
+
+test_net007_application_rule_to_any_fqdn if {
+	rule := {"name": "r", "destination_fqdns": ["*"], "destination_addresses": null}
+	f.has(network.deny, "SRA-NET-007") with input as f.plan([rule_group("application", rule)])
+}
+
+test_net007_specific_destination_passes if {
+	not f.has(network.deny, "SRA-NET-007") with input as f.plan([rule_group("network", net_rule(["10.1.2.3"]))])
+}
+
+test_net007_deny_collection_ignored if {
+	group := f.change(
+		"azurerm_firewall_policy_rule_collection_group.g",
+		"azurerm_firewall_policy_rule_collection_group",
+		{"network_rule_collection": [{"name": "c", "action": "Deny", "rule": [net_rule(["*"])]}]},
+	)
+	not f.has(network.deny, "SRA-NET-007") with input as f.plan([group])
+}
+
+test_net008_whole_region_storage_tag if {
+	f.has(network.warn, "SRA-NET-008") with input as f.plan([rule_group("network", net_rule(["Storage.WestUS2"]))])
+}
+
+test_net008_other_tag_passes if {
+	rule := net_rule(["AzureActiveDirectory"])
+	not f.has(network.warn, "SRA-NET-008") with input as f.plan([rule_group("network", rule)])
+}

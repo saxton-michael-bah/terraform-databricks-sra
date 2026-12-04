@@ -85,3 +85,43 @@ test_deleted_resources_ignored if {
 	r := json.patch(ws({"sku": "standard"}), [{"op": "replace", "path": "/change/actions", "value": ["delete"]}])
 	not f.has(workspace.deny, "SRA-WS-002") with input as f.plan([r])
 }
+
+serverless(properties) := f.change_in(
+	"module.serverless_workspace[0]", "module.serverless_workspace[0].azapi_resource.this", "azapi_resource",
+	{
+		"type": "Microsoft.Databricks/workspaces@2026-01-01",
+		"body": {"sku": {"name": "premium"}, "properties": object.union(f.serverless_workspace_properties, properties)},
+	},
+	{},
+)
+
+serverless_option := f.change_in(
+	"module.serverless_workspace[0]", "module.serverless_workspace[0].databricks_workspace_network_option.this",
+	"databricks_workspace_network_option", {}, {},
+)
+
+test_ws007_serverless_unbound if {
+	# The classic workspace's binding in the root module does not cover the serverless workspace.
+	f.has(workspace.deny, "SRA-WS-007") with input as f.plan([ws({}), option, serverless({})])
+}
+
+test_ws007_serverless_bound_passes if {
+	not f.has(workspace.deny, "SRA-WS-007") with input as f.plan([serverless({}), serverless_option])
+}
+
+test_ws011_serverless_without_cmk if {
+	f.has(workspace.deny, "SRA-WS-011") with input as f.plan([serverless({"encryption": null}), serverless_option])
+}
+
+test_ws011_serverless_with_cmk_passes if {
+	not f.has(workspace.deny, "SRA-WS-011") with input as f.plan([serverless({}), serverless_option])
+}
+
+test_ws010_serverless_public_front_end if {
+	changes := [serverless({"publicNetworkAccess": "Enabled"}), serverless_option]
+	f.has(workspace.warn, "SRA-WS-010") with input as f.plan(changes)
+}
+
+test_ws010_serverless_private_front_end_passes if {
+	not f.has(workspace.warn, "SRA-WS-010") with input as f.plan([serverless({}), serverless_option])
+}

@@ -4,7 +4,7 @@ Checks that the Azure SRA Terraform plan matches its security design before it i
 
 | Command | What it runs | Needs credentials |
 |---|---|---|
-| `make policy-ci` | Regal lint and unit tests for the rules in this folder, and a Trivy scan of `tf/`. CI runs this on every change (`.github/workflows/azure-policy.yml`). | No |
+| `make policy-ci` | Regal lint and unit tests for the rules in this folder, and a Trivy scan of `tf/` and `hunting/infra/`. CI runs this on every change (`.github/workflows/azure-policy.yml`). | No |
 | `make policy TFVARS=tf/my.tfvars` | `policy-ci`, then plans `tf/` and checks the plan. | `az login` |
 | `make policy PLAN=tf/sra.tfplan` | `policy-ci`, then checks an existing plan (binary or JSON). | No |
 
@@ -20,6 +20,9 @@ Add `SCOPE=sra`, `security` or `resiliency` to check the plan against one rule s
   `POLICY_LIBRARY_REF`. Update the pin deliberately and re-run `make policy`.
 - **Trivy**: general Azure misconfiguration checks on the Terraform source.
 
+Conftest runs with `capabilities.json`, which removes `http.send` and `net.lookup_ip_addr`, so no policy, including the
+upstream library, can make network calls. Regenerate it with `make policy-capabilities` when you upgrade conftest.
+
 ## Layout
 
 ```
@@ -27,8 +30,8 @@ sra/
   lib/          shared helpers (reads resource_changes; skips values only known at apply)
   exceptions/   recorded exceptions to SRA rules, each with a reason
   fixtures/     test input builders
-  workspace/    Databricks workspace and account network policy rules   (SRA-WS-*)
-  network/      NSGs, routing, firewall                                   (SRA-NET-*)
+  workspace/    classic and serverless workspaces, account network policies (SRA-WS-*)
+  network/      NSGs, routing, firewall and its rules                     (SRA-NET-*)
   storage/      storage accounts                                          (SRA-ST-*)
   keyvault/     Key Vault and keys                                        (SRA-KV-*)
   monitoring/   Log Analytics                                             (SRA-LOG-*)
