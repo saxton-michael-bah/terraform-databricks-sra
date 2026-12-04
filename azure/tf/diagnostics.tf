@@ -18,6 +18,10 @@ locals {
     },
     var.cmk_enabled ? { hub_key_vault = { resource_id = module.hub[0].key_vault_id } } : {},
     length(module.serverless_workspace) > 0 ? { hub_workspace = { resource_id = module.serverless_workspace[0].id } } : {},
+    # Flow logs are audit records (NIST 800-53 AU-9): log reads, writes and deletes against them, including Shared Key use.
+    var.flow_logs.enabled ? {
+      hub_flow_log_storage_blob = { resource_id = "${module.hub[0].flow_log_storage_account_id}/blobServices/default" }
+    } : {},
     length(module.hub_catalog) > 0 ? {
       hub_uc_storage_blob  = { resource_id = "${module.hub_catalog[0].storage_account_id}/blobServices/default" }
       hub_uc_storage_queue = { resource_id = "${module.hub_catalog[0].storage_account_id}/queueServices/default" }

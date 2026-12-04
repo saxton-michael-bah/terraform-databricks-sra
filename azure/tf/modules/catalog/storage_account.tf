@@ -10,6 +10,9 @@ resource "azurerm_databricks_access_connector" "unity_catalog" {
 }
 
 # Define an Azure Storage Account resource
+# AVD-AZU-0010: trusted-service bypass is deliberately off; only the access connector gets in, via a resource instance rule.
+# AVD-AZU-0057: classic Storage Analytics logging needs Shared Key, which is disabled; blob and queue diagnostic settings
+# send logs to Log Analytics instead (see diagnostics.tf).
 #trivy:ignore:AVD-AZU-0010
 #trivy:ignore:AVD-AZU-0057
 resource "azurerm_storage_account" "unity_catalog" {

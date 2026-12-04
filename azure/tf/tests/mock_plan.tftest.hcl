@@ -733,9 +733,9 @@ run "plan_test_byo_hub_key_vault_rbac" {
 
   assert {
     condition = alltrue([
-      module.spoke_workspace.key_vault_role_assignments.dbstorage.scope == "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/mock-rg/providers/Microsoft.KeyVault/vaults/mock-kv",
-      module.spoke_workspace.key_vault_role_assignments.dbmanageddisk.scope == "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/mock-rg/providers/Microsoft.KeyVault/vaults/mock-kv",
+      module.spoke_workspace.key_vault_role_assignments.dbstorage.scope == "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/mock-rg/providers/Microsoft.KeyVault/vaults/mock-kv/keys/example",
+      module.spoke_workspace.key_vault_role_assignments.dbmanageddisk.scope == "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/mock-rg/providers/Microsoft.KeyVault/vaults/mock-kv/keys/example",
     ])
-    error_message = "Spoke key vault role assignments must be scoped to the existing_cmk_ids key vault"
+    error_message = "Spoke key vault role assignments must be scoped to the managed disk key in the existing_cmk_ids key vault, not the whole vault"
   }
 }

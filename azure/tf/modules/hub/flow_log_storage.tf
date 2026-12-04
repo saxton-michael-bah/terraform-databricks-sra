@@ -1,7 +1,7 @@
 # Storage account for virtual network flow logs (NIST 800-53 AU-12, SI-4; MCSB LT-4). Network Watcher writes to it as an
 # Azure trusted service. It does not support Microsoft Entra ID authentication for this, and rotating the account keys
 # breaks flow logs until they are re-enabled, so Shared Key stays enabled on this account only. Nothing else uses it.
-#trivy:ignore:AVD-AZU-0010
+# AVD-AZU-0057 (classic Storage Analytics logging) is replaced by blob diagnostic settings to Log Analytics; see diagnostics.tf.
 #trivy:ignore:AVD-AZU-0057
 resource "azurerm_storage_account" "flow_logs" {
   #checkov:skip=CKV_AZURE_33:Queue logging does not apply; this account only holds flow log blobs
