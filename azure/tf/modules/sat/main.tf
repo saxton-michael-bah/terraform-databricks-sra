@@ -82,6 +82,9 @@ module "sat" {
   run_on_serverless    = var.run_on_serverless
   workspace_id         = var.workspace_id
 
+  # The upstream default is a classic warehouse, which the serverless-only hub workspace cannot run.
+  sql_warehouse_enable_serverless = true
+
   providers = {
     databricks = databricks.workspace
   }
