@@ -3,7 +3,7 @@
 resource "aws_s3_bucket" "root_storage_bucket" {
   count         = local.is_serverless ? 0 : 1
   bucket        = "${var.resource_prefix}-workspace-root-storage"
-  force_destroy = true
+  force_destroy = var.s3_force_destroy
   tags = {
     Name    = "${var.resource_prefix}-workspace-root-storage"
     Project = var.resource_prefix
@@ -14,8 +14,41 @@ resource "aws_s3_bucket_versioning" "root_bucket_versioning" {
   count  = local.is_serverless ? 0 : 1
   bucket = aws_s3_bucket.root_storage_bucket[0].id
   versioning_configuration {
-    status = "Disabled"
+    status = "Enabled"
   }
+}
+
+# Versioning lets overwritten or deleted objects be recovered. The bucket holds Delta Lake data, so noncurrent
+# versions expire after data_bucket_noncurrent_version_expiration_days (Databricks recommends 7 days or less).
+resource "aws_s3_bucket_lifecycle_configuration" "root_storage_bucket" {
+  count  = local.is_serverless ? 0 : 1
+  bucket = aws_s3_bucket.root_storage_bucket[0].id
+
+  rule {
+    id     = "expire-noncurrent-versions"
+    status = "Enabled"
+    filter {}
+
+    noncurrent_version_expiration {
+      noncurrent_days = var.data_bucket_noncurrent_version_expiration_days
+    }
+
+    expiration {
+      expired_object_delete_marker = true
+    }
+  }
+
+  rule {
+    id     = "abort-incomplete-multipart-uploads"
+    status = "Enabled"
+    filter {}
+
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 7
+    }
+  }
+
+  depends_on = [aws_s3_bucket_versioning.root_bucket_versioning]
 }
 
 resource "aws_s3_bucket_server_side_encryption_configuration" "root_storage_bucket" {

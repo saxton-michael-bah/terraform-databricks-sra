@@ -64,9 +64,11 @@ variables {
   resource_prefix                   = "my-resource-prefix"
   sg_egress_ports                   = ["443", "6666", "80"]
   admin_user                        = "workspace-admin-user@example.com"
-  vpc_cidr_range                    = "10.0.0.0/16"
-  databricks_gov_shard              = "civilian"
-  compliance_standards              = ["PCI_DSS"]
+  # Most runs exercise other features; ingress restriction itself is covered by the ingress_* runs.
+  allow_unrestricted_workspace_ingress = true
+  vpc_cidr_range                       = "10.0.0.0/16"
+  databricks_gov_shard                 = "civilian"
+  compliance_standards                 = ["PCI_DSS"]
 }
 
 # -------

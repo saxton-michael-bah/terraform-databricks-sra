@@ -113,7 +113,16 @@ disable_legacy_features_at_account_level = false
 # Automatic Cluster Update Setting
 # https://docs.databricks.com/aws/en/admin/clusters/automatic-cluster-update
 # NOTE: Automatic cluster update is automatically enabled when the compliance security profile is enabled.
-enable_automatic_cluster_update = false
+# Requires the Enhanced Security and Compliance add-on. Clusters restart in automatic_cluster_update_maintenance_window.
+enable_automatic_cluster_update = true
+
+# Weekly maintenance window for automatic cluster update (workspace time zone, UTC by default).
+# automatic_cluster_update_maintenance_window = {
+#   day_of_week  = "SUNDAY"
+#   frequency    = "EVERY_WEEK"
+#   start_hour   = 1
+#   start_minute = 0
+# }
 
 # Compliance Security Profile Setting
 # Standards: https://docs.databricks.com/aws/en/security/privacy/security-profile#compliance-security-profile-overview
@@ -128,7 +137,8 @@ compliance_standards = ["STANDARD_A", "STANDARD_B"]
 # Enhanced Security Monitoring Setting
 # https://docs.databricks.com/aws/en/security/privacy/enhanced-security-monitoring
 # NOTE: Enhanced security monitoring is automatically enabled when the compliance security profile is enabled.
-enable_enhanced_security_monitoring = false
+# Requires the Enhanced Security and Compliance add-on.
+enable_enhanced_security_monitoring = true
 
 # Private Network Gateway (Private Preview - contact your Databricks representative to enable it for your account)
 # https://docs.databricks.com/aws/en/security/network/serverless-network-security/private-network-gateway
@@ -157,10 +167,30 @@ metastore_exists = true
 # CMK Admin ARN (required for non-root account CMK usage)
 # cmk_admin_arn = ""
 
-# Optional list of IP addresses/CIDRs used to limit access to the workspace based on IPs.
-# Added to the network policy as ingress rules. Leave empty ([]) to apply no IP-based ingress restriction.
-# NOTE: Verify that all IPs are correct before enabling this feature to prevent a lockout scenario.
-context_based_ingress_ip_acl = []
+# S3 data protection for the workspace root, workspace catalog, audit log and CloudTrail log buckets.
+# Versioning is always enabled. s3_force_destroy = false stops terraform destroy from deleting non-empty buckets;
+# set it to true only for short-lived test deployments.
+# s3_force_destroy = false
+
+# Noncurrent object versions in the root and catalog buckets (Delta Lake data) expire after this many days.
+# Databricks recommends 7 days or less for buckets that hold Delta Lake data.
+# data_bucket_noncurrent_version_expiration_days = 7
+
+# Audit log and CloudTrail log retention: archive to Glacier Instant Retrieval, then delete. Set the retention
+# to your compliance period.
+# log_bucket_archive_after_days                 = 90
+# log_bucket_retention_days                     = 365
+# log_bucket_noncurrent_version_expiration_days = 90
+
+# IP addresses/CIDRs allowed to reach the workspace UI and REST API. Added to the network policy as ingress rules.
+# Required unless allow_unrestricted_workspace_ingress = true.
+# NOTE: Include the egress IP of the machine or pipeline that runs Terraform, and verify every CIDR before applying
+# to prevent a lockout.
+context_based_ingress_ip_acl = ["203.0.113.0/24"]
+
+# Explicit opt-out of IP-based ingress restriction. Leave false unless front-end access is restricted another way
+# (for example front-end PrivateLink) or the workspace is a short-lived test.
+allow_unrestricted_workspace_ingress = false
 
 # Optional list of source workspace IDs allowed to reach this workspace over the account network policy's
 # cross-workspace ingress. Cross-workspace access defaults to RESTRICTED_ACCESS (required by the API);

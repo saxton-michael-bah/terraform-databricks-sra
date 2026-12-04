@@ -53,3 +53,15 @@ variable "workspace_id" {
   description = "workspace ID of deployed workspace."
   type        = string
 }
+
+variable "noncurrent_version_expiration_days" {
+  description = "Days a noncurrent object version is kept in the catalog bucket before S3 deletes it."
+  type        = number
+  default     = 7
+}
+
+variable "s3_force_destroy" {
+  description = "Whether terraform destroy may delete the catalog bucket while it still contains objects."
+  type        = bool
+  default     = false
+}

@@ -147,9 +147,14 @@ module "log_delivery" {
     databricks = databricks.mws
   }
 
-  databricks_account_id = var.databricks_account_id
-  resource_prefix       = var.resource_prefix
-  aws_assume_partition  = local.assume_role_partition
+  databricks_account_id              = var.databricks_account_id
+  resource_prefix                    = var.resource_prefix
+  aws_assume_partition               = local.assume_role_partition
+  cmk_admin_arn                      = local.cmk_admin_value
+  log_archive_after_days             = var.log_bucket_archive_after_days
+  log_retention_days                 = var.log_bucket_retention_days
+  noncurrent_version_expiration_days = var.log_bucket_noncurrent_version_expiration_days
+  s3_force_destroy                   = var.s3_force_destroy
 }
 
 # =============================================================================
@@ -174,6 +179,9 @@ module "unity_catalog_catalog_creation" {
   cmk_admin_arn                = local.cmk_admin_value
   workspace_id                 = module.databricks_mws_workspace.workspace_id
   user_workspace_catalog_admin = var.admin_user
+
+  noncurrent_version_expiration_days = var.data_bucket_noncurrent_version_expiration_days
+  s3_force_destroy                   = var.s3_force_destroy
 
   depends_on = [module.unity_catalog_metastore_assignment]
 }
@@ -232,6 +240,8 @@ module "automatic_cluster_update" {
   providers = {
     databricks = databricks.created_workspace
   }
+
+  maintenance_window = var.automatic_cluster_update_maintenance_window
 
   depends_on = [time_sleep.wait_for_workspace]
 }

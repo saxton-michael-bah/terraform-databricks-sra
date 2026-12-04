@@ -3,7 +3,7 @@
 # S3 Bucket
 resource "aws_s3_bucket" "log_delivery" {
   bucket        = "${var.resource_prefix}-audit-log-delivery"
-  force_destroy = true
+  force_destroy = var.s3_force_destroy
   tags = {
     Name    = "${var.resource_prefix}-audit-log-delivery"
     Project = var.resource_prefix
@@ -24,8 +24,86 @@ resource "aws_s3_bucket_public_access_block" "log_delivery" {
 resource "aws_s3_bucket_versioning" "log_delivery_versioning" {
   bucket = aws_s3_bucket.log_delivery.id
   versioning_configuration {
-    status = "Disabled"
+    status = "Enabled"
   }
+}
+
+# CMK for audit log objects
+resource "aws_kms_key" "log_delivery" {
+  description         = "KMS key for Databricks audit log delivery"
+  enable_key_rotation = true
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Id      = "key-policy-audit-log-delivery"
+    Statement = [
+      {
+        Sid       = "Enable IAM User Permissions"
+        Effect    = "Allow"
+        Principal = { AWS = [var.cmk_admin_arn] }
+        Action    = "kms:*"
+        Resource  = "*"
+      },
+      {
+        Sid       = "Allow audit log delivery role to encrypt logs"
+        Effect    = "Allow"
+        Principal = { AWS = [aws_iam_role.log_delivery.arn] }
+        Action    = ["kms:Decrypt", "kms:Encrypt", "kms:GenerateDataKey*", "kms:DescribeKey"]
+        Resource  = "*"
+      }
+    ]
+  })
+  tags = {
+    Name    = "${var.resource_prefix}-audit-log-delivery-key"
+    Project = var.resource_prefix
+  }
+}
+
+resource "aws_kms_alias" "log_delivery" {
+  name          = "alias/${var.resource_prefix}-audit-log-delivery-key"
+  target_key_id = aws_kms_key.log_delivery.id
+}
+
+# S3 Server-Side Encryption with the CMK
+resource "aws_s3_bucket_server_side_encryption_configuration" "log_delivery" {
+  bucket = aws_s3_bucket.log_delivery.id
+  rule {
+    bucket_key_enabled = true
+    apply_server_side_encryption_by_default {
+      sse_algorithm     = "aws:kms"
+      kms_master_key_id = aws_kms_key.log_delivery.arn
+    }
+  }
+}
+
+# Retain audit logs for log_retention_days, archiving them to Glacier Instant Retrieval after
+# log_archive_after_days.
+resource "aws_s3_bucket_lifecycle_configuration" "log_delivery" {
+  bucket = aws_s3_bucket.log_delivery.id
+
+  rule {
+    id     = "log-retention"
+    status = "Enabled"
+    filter {}
+
+    transition {
+      days          = var.log_archive_after_days
+      storage_class = "GLACIER_IR"
+    }
+
+    expiration {
+      days = var.log_retention_days
+    }
+
+    noncurrent_version_expiration {
+      noncurrent_days = var.noncurrent_version_expiration_days
+    }
+
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 7
+    }
+  }
+
+  depends_on = [aws_s3_bucket_versioning.log_delivery_versioning]
 }
 
 # Bucket Policy Data Source
@@ -35,10 +113,37 @@ data "databricks_aws_bucket_policy" "log_delivery" {
   bucket           = aws_s3_bucket.log_delivery.bucket
 }
 
+# Bucket policy: the Databricks-generated policy plus a deny on any request that does not use TLS
+data "aws_iam_policy_document" "log_delivery" {
+  source_policy_documents = [data.databricks_aws_bucket_policy.log_delivery.json]
+
+  statement {
+    sid     = "AllowSSLRequestsOnly"
+    effect  = "Deny"
+    actions = ["s3:*"]
+    resources = [
+      aws_s3_bucket.log_delivery.arn,
+      "${aws_s3_bucket.log_delivery.arn}/*",
+    ]
+
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+
+    condition {
+      test     = "Bool"
+      variable = "aws:SecureTransport"
+      values   = ["false"]
+    }
+  }
+}
+
 # Bucket Policy
 resource "aws_s3_bucket_policy" "log_delivery" {
-  bucket = aws_s3_bucket.log_delivery.id
-  policy = data.databricks_aws_bucket_policy.log_delivery.json
+  bucket     = aws_s3_bucket.log_delivery.id
+  policy     = data.aws_iam_policy_document.log_delivery.json
+  depends_on = [aws_s3_bucket_public_access_block.log_delivery]
 }
 
 # Assume Role
@@ -97,6 +202,12 @@ resource "aws_iam_role_policy" "log_delivery" {
         Effect   = "Allow"
         Action   = ["s3:ListBucket", "s3:ListBucketMultipartUploads"]
         Resource = aws_s3_bucket.log_delivery.arn
+      },
+      {
+        Sid      = "UseLogDeliveryKey"
+        Effect   = "Allow"
+        Action   = ["kms:Decrypt", "kms:Encrypt", "kms:GenerateDataKey*", "kms:DescribeKey"]
+        Resource = aws_kms_key.log_delivery.arn
       },
     ]
   })

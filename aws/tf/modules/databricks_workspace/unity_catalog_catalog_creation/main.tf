@@ -120,7 +120,7 @@ resource "aws_iam_policy_attachment" "unity_catalog_attach" {
 resource "aws_s3_bucket" "unity_catalog_bucket" {
   count         = var.is_serverless ? 0 : 1
   bucket        = var.uc_catalog_name
-  force_destroy = true
+  force_destroy = var.s3_force_destroy
   tags = {
     Name    = var.uc_catalog_name
     Project = var.resource_prefix
@@ -131,8 +131,41 @@ resource "aws_s3_bucket_versioning" "unity_catalog_versioning" {
   count  = var.is_serverless ? 0 : 1
   bucket = aws_s3_bucket.unity_catalog_bucket[0].id
   versioning_configuration {
-    status = "Disabled"
+    status = "Enabled"
   }
+}
+
+# Versioning lets overwritten or deleted objects be recovered. The bucket holds Delta Lake data, so noncurrent
+# versions expire after noncurrent_version_expiration_days (Databricks recommends 7 days or less).
+resource "aws_s3_bucket_lifecycle_configuration" "unity_catalog" {
+  count  = var.is_serverless ? 0 : 1
+  bucket = aws_s3_bucket.unity_catalog_bucket[0].id
+
+  rule {
+    id     = "expire-noncurrent-versions"
+    status = "Enabled"
+    filter {}
+
+    noncurrent_version_expiration {
+      noncurrent_days = var.noncurrent_version_expiration_days
+    }
+
+    expiration {
+      expired_object_delete_marker = true
+    }
+  }
+
+  rule {
+    id     = "abort-incomplete-multipart-uploads"
+    status = "Enabled"
+    filter {}
+
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 7
+    }
+  }
+
+  depends_on = [aws_s3_bucket_versioning.unity_catalog_versioning]
 }
 
 resource "aws_s3_bucket_server_side_encryption_configuration" "unity_catalog" {
@@ -156,6 +189,28 @@ resource "aws_s3_bucket_public_access_block" "unity_catalog" {
   ignore_public_acls      = true
   restrict_public_buckets = true
   depends_on              = [aws_s3_bucket.unity_catalog_bucket]
+}
+
+# Deny any request to the catalog bucket that does not use TLS.
+resource "aws_s3_bucket_policy" "unity_catalog" {
+  count  = var.is_serverless ? 0 : 1
+  bucket = aws_s3_bucket.unity_catalog_bucket[0].id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid       = "AllowSSLRequestsOnly"
+        Effect    = "Deny"
+        Principal = "*"
+        Action    = "s3:*"
+        Resource  = [aws_s3_bucket.unity_catalog_bucket[0].arn, "${aws_s3_bucket.unity_catalog_bucket[0].arn}/*"]
+        Condition = {
+          Bool = { "aws:SecureTransport" = "false" }
+        }
+      }
+    ]
+  })
+  depends_on = [aws_s3_bucket_public_access_block.unity_catalog]
 }
 
 # External Location

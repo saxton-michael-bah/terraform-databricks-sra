@@ -64,36 +64,38 @@ mock_provider "databricks" {
 
 variables {
   # Required variables
-  aws_account_id                    = "123456789012"
-  databricks_account_id             = "12345678-90ab-cdef-1234-567890abcdef"
-  region                            = "us-west-2"
-  resource_prefix                   = "my-databricks-dev"
-  admin_user                        = "workspace-admin@example.com"
-  audit_log_delivery_exists         = false
-  enable_security_analysis_tool     = false
-  metastore_exists                  = false
-  network_configuration             = "isolated"
-  vpc_cidr_range                    = "10.0.0.0/16"
-  private_subnets_cidr              = ["10.0.1.0/24", "10.0.2.0/24"]
-  privatelink_subnets_cidr          = ["10.0.3.0/24", "10.0.4.0/24"]
-  public_subnets_cidr               = ["10.0.5.0/24", "10.0.6.0/24"]
-  firewall_subnets_cidr             = ["10.0.7.0/24", "10.0.8.0/24"]
-  sg_egress_ports                   = ["443", "3306", "6666"]
-  cmk_admin_arn                     = "arn:aws:iam::123456789012:role/DatabricksCMKAdmin"
-  deployment_name                   = "my-databricks-workspace"
-  compliance_standards              = ["PCI_DSS"]
-  create_service_direct_vpce        = false
-  custom_vpc_id                     = null
-  custom_private_subnet_ids         = null
-  custom_sg_id                      = null
-  custom_general_access_vpce_id     = null
-  custom_scc_relay_vpce_id          = null
-  custom_service_direct_vpce_id     = null
-  custom_general_access_mws_vpce_id = null
-  custom_scc_relay_mws_vpce_id      = null
-  custom_service_direct_mws_vpce_id = null
-  workspace_display_name            = null
-  custom_metastore_name             = null
+  aws_account_id        = "123456789012"
+  databricks_account_id = "12345678-90ab-cdef-1234-567890abcdef"
+  region                = "us-west-2"
+  resource_prefix       = "my-databricks-dev"
+  admin_user            = "workspace-admin@example.com"
+  # Most runs exercise other features; ingress restriction itself is covered by the ingress_* runs.
+  allow_unrestricted_workspace_ingress = true
+  audit_log_delivery_exists            = false
+  enable_security_analysis_tool        = false
+  metastore_exists                     = false
+  network_configuration                = "isolated"
+  vpc_cidr_range                       = "10.0.0.0/16"
+  private_subnets_cidr                 = ["10.0.1.0/24", "10.0.2.0/24"]
+  privatelink_subnets_cidr             = ["10.0.3.0/24", "10.0.4.0/24"]
+  public_subnets_cidr                  = ["10.0.5.0/24", "10.0.6.0/24"]
+  firewall_subnets_cidr                = ["10.0.7.0/24", "10.0.8.0/24"]
+  sg_egress_ports                      = ["443", "3306", "6666"]
+  cmk_admin_arn                        = "arn:aws:iam::123456789012:role/DatabricksCMKAdmin"
+  deployment_name                      = "my-databricks-workspace"
+  compliance_standards                 = ["PCI_DSS"]
+  create_service_direct_vpce           = false
+  custom_vpc_id                        = null
+  custom_private_subnet_ids            = null
+  custom_sg_id                         = null
+  custom_general_access_vpce_id        = null
+  custom_scc_relay_vpce_id             = null
+  custom_service_direct_vpce_id        = null
+  custom_general_access_mws_vpce_id    = null
+  custom_scc_relay_mws_vpce_id         = null
+  custom_service_direct_mws_vpce_id    = null
+  workspace_display_name               = null
+  custom_metastore_name                = null
 
   # New variables for GovCloud support
   databricks_gov_shard     = null
@@ -821,5 +823,119 @@ run "png_allow_all_egress_specific_destinations_rejected" {
 
   expect_failures = [
     var.private_network_gateway,
+  ]
+}
+
+# ---------------
+# Secure defaults (Well-Architected quick wins)
+# ---------------
+
+# An empty ingress IP ACL is rejected unless unrestricted ingress is explicitly allowed.
+run "ingress_unrestricted_rejected_by_default" {
+  command = plan
+
+  variables {
+    allow_unrestricted_workspace_ingress = false
+    context_based_ingress_ip_acl         = []
+  }
+
+  expect_failures = [
+    var.allow_unrestricted_workspace_ingress,
+  ]
+}
+
+# Listing allowed CIDRs satisfies the ingress requirement without the opt-out.
+run "ingress_ip_acl_without_opt_out" {
+  command = plan
+
+  variables {
+    allow_unrestricted_workspace_ingress = false
+    context_based_ingress_ip_acl         = ["203.0.113.0/24"]
+  }
+
+  assert {
+    condition     = module.network_policy.network_policy_id != ""
+    error_message = "The network policy must plan with an ingress IP ACL and no opt-out."
+  }
+}
+
+# Buckets are versioned, protected from force destroy, and carry lifecycle rules by default.
+run "s3_secure_defaults" {
+  command = plan
+
+  assert {
+    condition     = !aws_s3_bucket.root_storage_bucket[0].force_destroy && !aws_s3_bucket.cloudtrail[0].force_destroy
+    error_message = "force_destroy must default to false on the root and CloudTrail log buckets."
+  }
+
+  assert {
+    condition     = aws_s3_bucket_versioning.root_bucket_versioning[0].versioning_configuration[0].status == "Enabled" && aws_s3_bucket_versioning.cloudtrail[0].versioning_configuration[0].status == "Enabled"
+    error_message = "Versioning must be enabled on the root and CloudTrail log buckets."
+  }
+
+  assert {
+    condition     = anytrue([for rule in aws_s3_bucket_lifecycle_configuration.root_storage_bucket[0].rule : length(rule.noncurrent_version_expiration) > 0 && rule.noncurrent_version_expiration[0].noncurrent_days == 7])
+    error_message = "The root bucket must expire noncurrent versions after 7 days by default."
+  }
+
+  assert {
+    condition     = anytrue([for rule in aws_s3_bucket_lifecycle_configuration.cloudtrail[0].rule : length(rule.expiration) > 0 && rule.expiration[0].days == 365 && anytrue([for t in rule.transition : t.storage_class == "GLACIER_IR"])])
+    error_message = "CloudTrail logs must archive to Glacier Instant Retrieval and expire after 365 days by default."
+  }
+}
+
+# s3_force_destroy can be turned on for short-lived test deployments.
+run "s3_force_destroy_opt_in" {
+  command = plan
+
+  variables {
+    s3_force_destroy = true
+  }
+
+  assert {
+    condition     = aws_s3_bucket.root_storage_bucket[0].force_destroy && aws_s3_bucket.cloudtrail[0].force_destroy
+    error_message = "s3_force_destroy = true must allow force destroy on the root and CloudTrail log buckets."
+  }
+}
+
+# Log retention must exceed the archive transition.
+run "log_retention_shorter_than_archive_rejected" {
+  command = plan
+
+  variables {
+    log_bucket_archive_after_days = 90
+    log_bucket_retention_days     = 30
+  }
+
+  expect_failures = [
+    var.log_bucket_retention_days,
+  ]
+}
+
+# Enhanced security monitoring and automatic cluster update are on by default.
+run "workspace_security_settings_default_on" {
+  command = plan
+
+  assert {
+    condition     = length(module.enhanced_security_monitoring) == 1 && length(module.automatic_cluster_update) == 1
+    error_message = "Enhanced security monitoring and automatic cluster update must be enabled by default."
+  }
+}
+
+# An invalid maintenance window is rejected.
+run "maintenance_window_invalid_rejected" {
+  command = plan
+
+  variables {
+    automatic_cluster_update_maintenance_window = {
+      day_of_week  = "FUNDAY"
+      frequency    = "EVERY_WEEK"
+      start_hour   = 25
+      start_minute = 0
+    }
+  }
+
+  expect_failures = [
+    var.automatic_cluster_update_maintenance_window,
   ]
 }

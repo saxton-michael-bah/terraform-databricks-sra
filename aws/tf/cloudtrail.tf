@@ -133,7 +133,7 @@ resource "aws_kms_alias" "cloudtrail_key_alias" {
 resource "aws_s3_bucket" "cloudtrail" {
   count         = local.cloudtrail_create_log_bucket ? 1 : 0
   bucket        = "${var.resource_prefix}-cloudtrail-logs"
-  force_destroy = true
+  force_destroy = var.s3_force_destroy
   tags = {
     Name    = "${var.resource_prefix}-cloudtrail-logs"
     Project = var.resource_prefix
@@ -169,6 +169,16 @@ resource "aws_s3_bucket_policy" "cloudtrail" {
           }
         }
       },
+      {
+        Sid       = "AllowSSLRequestsOnly"
+        Effect    = "Deny"
+        Principal = "*"
+        Action    = "s3:*"
+        Resource  = [aws_s3_bucket.cloudtrail[0].arn, "${aws_s3_bucket.cloudtrail[0].arn}/*"]
+        Condition = {
+          Bool = { "aws:SecureTransport" = "false" }
+        }
+      },
     ]
   })
   depends_on = [aws_s3_bucket_public_access_block.cloudtrail]
@@ -200,6 +210,38 @@ resource "aws_s3_bucket_versioning" "cloudtrail" {
   count  = local.cloudtrail_create_log_bucket ? 1 : 0
   bucket = aws_s3_bucket.cloudtrail[0].id
   versioning_configuration {
-    status = "Disabled"
+    status = "Enabled"
   }
+}
+
+# Retain CloudTrail logs for log_bucket_retention_days, archiving them to Glacier Instant Retrieval after
+# log_bucket_archive_after_days.
+resource "aws_s3_bucket_lifecycle_configuration" "cloudtrail" {
+  count  = local.cloudtrail_create_log_bucket ? 1 : 0
+  bucket = aws_s3_bucket.cloudtrail[0].id
+
+  rule {
+    id     = "log-retention"
+    status = "Enabled"
+    filter {}
+
+    transition {
+      days          = var.log_bucket_archive_after_days
+      storage_class = "GLACIER_IR"
+    }
+
+    expiration {
+      days = var.log_bucket_retention_days
+    }
+
+    noncurrent_version_expiration {
+      noncurrent_days = var.log_bucket_noncurrent_version_expiration_days
+    }
+
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 7
+    }
+  }
+
+  depends_on = [aws_s3_bucket_versioning.cloudtrail]
 }

@@ -8,6 +8,17 @@ variable "admin_user" {
   }
 }
 
+variable "allow_unrestricted_workspace_ingress" {
+  description = "Explicit opt-out of IP-based ingress restriction. When false (default), context_based_ingress_ip_acl must list at least one CIDR, so the workspace front end is never left open to the internet by omission. Set to true only when front-end access is restricted another way (for example front-end PrivateLink) or for short-lived test workspaces."
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = var.allow_unrestricted_workspace_ingress || length(var.context_based_ingress_ip_acl) > 0
+    error_message = "context_based_ingress_ip_acl is empty, which leaves the workspace UI and REST API reachable from any IP address. List the CIDRs allowed to reach the workspace (include the egress IP of the machine or pipeline running Terraform), or set allow_unrestricted_workspace_ingress = true to opt out explicitly."
+  }
+}
+
 variable "artifact_storage_bucket" {
   description = "Artifact storage bucket for VPC endpoint policy."
   type        = map(list(string))
@@ -36,6 +47,32 @@ variable "audit_log_delivery_exists" {
   description = "If audit log delivery is already configured"
   type        = bool
   default     = false
+}
+
+variable "automatic_cluster_update_maintenance_window" {
+  description = "Weekly maintenance window in which automatic cluster update restarts classic compute to apply updates (used when enable_automatic_cluster_update is true). day_of_week: MONDAY..SUNDAY. frequency: EVERY_WEEK, FIRST_OF_MONTH, SECOND_OF_MONTH, THIRD_OF_MONTH, FOURTH_OF_MONTH, FIRST_AND_THIRD_OF_MONTH or SECOND_AND_FOURTH_OF_MONTH. start_hour and start_minute are in the workspace's time zone (UTC by default)."
+  type = object({
+    day_of_week  = string
+    frequency    = string
+    start_hour   = number
+    start_minute = number
+  })
+  default = {
+    day_of_week  = "SUNDAY"
+    frequency    = "EVERY_WEEK"
+    start_hour   = 1
+    start_minute = 0
+  }
+
+  validation {
+    condition = (
+      contains(["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"], var.automatic_cluster_update_maintenance_window.day_of_week) &&
+      contains(["EVERY_WEEK", "FIRST_OF_MONTH", "SECOND_OF_MONTH", "THIRD_OF_MONTH", "FOURTH_OF_MONTH", "FIRST_AND_THIRD_OF_MONTH", "SECOND_AND_FOURTH_OF_MONTH"], var.automatic_cluster_update_maintenance_window.frequency) &&
+      var.automatic_cluster_update_maintenance_window.start_hour >= 0 && var.automatic_cluster_update_maintenance_window.start_hour <= 23 &&
+      var.automatic_cluster_update_maintenance_window.start_minute >= 0 && var.automatic_cluster_update_maintenance_window.start_minute <= 59
+    )
+    error_message = "automatic_cluster_update_maintenance_window needs a valid day_of_week, frequency, start_hour (0-23) and start_minute (0-59)."
+  }
 }
 
 variable "aws_account_id" {
@@ -113,7 +150,7 @@ variable "compute_mode" {
 }
 
 variable "context_based_ingress_ip_acl" {
-  description = "Optional list of IP addresses/CIDRs used to limit access to the workspace based on IPs. Added to the network policy as ingress rules. Leave empty to apply no IP-based ingress restriction."
+  description = "List of IP addresses/CIDRs allowed to reach the workspace UI and REST API. Added to the network policy as ingress rules. Must be non-empty unless allow_unrestricted_workspace_ingress is true. Include the egress IP of the machine or pipeline that runs Terraform, or workspace-level resources cannot be applied."
   type        = list(string)
   default     = []
 }
@@ -197,6 +234,17 @@ variable "custom_vpc_id" {
   default     = null
 }
 
+variable "data_bucket_noncurrent_version_expiration_days" {
+  description = "Days a noncurrent object version is kept in the workspace root bucket and the workspace catalog bucket before S3 deletes it. These buckets hold Delta Lake data; Databricks recommends keeping noncurrent versions for 7 days or less when versioning is enabled, so the default is 7."
+  type        = number
+  default     = 7
+
+  validation {
+    condition     = var.data_bucket_noncurrent_version_expiration_days >= 1 && floor(var.data_bucket_noncurrent_version_expiration_days) == var.data_bucket_noncurrent_version_expiration_days
+    error_message = "data_bucket_noncurrent_version_expiration_days must be a whole number of at least 1."
+  }
+}
+
 variable "databricks_account_id" {
   description = "ID of the Databricks account."
   type        = string
@@ -238,9 +286,9 @@ variable "disable_legacy_features_at_account_level" {
 }
 
 variable "enable_automatic_cluster_update" {
-  description = "Flag to enable automatic cluster update. Automatically enabled when the compliance security profile is enabled."
+  description = "Flag to enable automatic cluster update, which restarts classic compute in automatic_cluster_update_maintenance_window to apply OS and runtime security updates. Requires the Enhanced Security and Compliance add-on. Automatically enabled when the compliance security profile is enabled."
   type        = bool
-  default     = false
+  default     = true
 }
 
 variable "enable_compliance_security_profile" {
@@ -250,9 +298,9 @@ variable "enable_compliance_security_profile" {
 }
 
 variable "enable_enhanced_security_monitoring" {
-  description = "Flag to enable enhanced security monitoring. Automatically enabled when the compliance security profile is enabled."
+  description = "Flag to enable enhanced security monitoring (hardened image, antivirus and file integrity monitoring on classic compute). Requires the Enhanced Security and Compliance add-on. Automatically enabled when the compliance security profile is enabled."
   type        = bool
-  default     = false
+  default     = true
 }
 
 variable "enable_private_network_gateway" {
@@ -341,6 +389,39 @@ variable "general_access_config" {
   }
 }
 
+variable "log_bucket_archive_after_days" {
+  description = "Days after which objects in the audit log delivery bucket and the CloudTrail log bucket move to S3 Glacier Instant Retrieval. Must be less than log_bucket_retention_days."
+  type        = number
+  default     = 90
+
+  validation {
+    condition     = var.log_bucket_archive_after_days >= 1 && floor(var.log_bucket_archive_after_days) == var.log_bucket_archive_after_days
+    error_message = "log_bucket_archive_after_days must be a whole number of at least 1."
+  }
+}
+
+variable "log_bucket_retention_days" {
+  description = "Days objects are kept in the audit log delivery bucket and the CloudTrail log bucket before S3 deletes them. Set it to your compliance retention period (for example 365 for one year, 2557 for seven years)."
+  type        = number
+  default     = 365
+
+  validation {
+    condition     = var.log_bucket_retention_days > var.log_bucket_archive_after_days && floor(var.log_bucket_retention_days) == var.log_bucket_retention_days
+    error_message = "log_bucket_retention_days must be a whole number greater than log_bucket_archive_after_days."
+  }
+}
+
+variable "log_bucket_noncurrent_version_expiration_days" {
+  description = "Days a noncurrent (overwritten or deleted) object version is kept in the audit log delivery bucket and the CloudTrail log bucket before S3 deletes it."
+  type        = number
+  default     = 90
+
+  validation {
+    condition     = var.log_bucket_noncurrent_version_expiration_days >= 1 && floor(var.log_bucket_noncurrent_version_expiration_days) == var.log_bucket_noncurrent_version_expiration_days
+    error_message = "log_bucket_noncurrent_version_expiration_days must be a whole number of at least 1."
+  }
+}
+
 # Log storage bucket configuration
 # This variable allows mapping regions to multiple bucket properties:
 # - primary_bucket: The main bucket name (required)
@@ -348,7 +429,7 @@ variable "general_access_config" {
 # - region_type: Optional region type (defaults to "commercial", can be "govcloud")
 #
 # Example usage:
-# var.log_storage_bucket_config["us-gov-west-1"].primary_bucket   # Get primary bucket (civilian)
+# var.log_storage_bucket_config["us-gov-west-1"].primary_bucket  # Get primary bucket (civilian)
 # var.log_storage_bucket_config["us-gov-west-1"].secondary_bucket # Get secondary bucket (DoD)
 # var.log_storage_bucket_config["us-gov-west-1"].region_type      # Get region type
 variable "log_storage_bucket_config" {
@@ -699,6 +780,12 @@ variable "resource_prefix" {
     condition     = can(regex("^[a-z0-9-]{1,26}$", var.resource_prefix))
     error_message = "Invalid resource prefix. Allowed 1-26 characters containing only a-z, 0-9, -"
   }
+}
+
+variable "s3_force_destroy" {
+  description = "Whether terraform destroy may delete the workspace root, workspace catalog, audit log delivery and CloudTrail log buckets while they still contain objects. Defaults to false so a destroy cannot erase workspace data or audit evidence. Set to true only for short-lived test deployments."
+  type        = bool
+  default     = false
 }
 
 # Secure Cluster Connectivity Relay configuration
