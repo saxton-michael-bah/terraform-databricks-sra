@@ -41,9 +41,21 @@ mock_provider "databricks" {
   }
 }
 
+# Every provider in providers.tf must be mocked, alias for alias (aliases are case-sensitive), or the plan contacts the
+# real endpoint (an unmocked workspace provider sends discovery requests to placeholder.azuredatabricks.net).
 mock_provider "databricks" {
-  alias = "SAT"
+  alias = "sat"
 }
+
+mock_provider "databricks" {
+  alias = "spoke_workspace"
+}
+
+mock_provider "databricks" {
+  alias = "hub_workspace"
+}
+
+mock_provider "azapi" {}
 
 run "plan_test_defaults" {
   state_key = "defaults"

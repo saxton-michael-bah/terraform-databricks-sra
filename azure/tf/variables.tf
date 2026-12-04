@@ -66,8 +66,10 @@ variable "hub_resource_suffix" {
 }
 
 # ------------------------------------------------------------------
-# The below variables control what URLs workspaces can access on the internet. By default, no workspace can access the
-# internet at all. Note that this means that SAT will not work by default unless the required URLs are added (see below)
+# The below variables control which internet URLs workspaces can reach. By default no URL is allowed, so SAT will not work
+# unless the required URLs are added (see below). Classic compute can still reach every Azure Storage account and Event
+# Hubs namespace in the region (and Azure SQL on 3306): the firewall allows those whole service tags (modules/hub/firewall.tf).
+# Data can therefore leave to storage accounts outside your organisation unless those rules are narrowed.
 #
 # Common package registries: ["python.org", "*.python.org", "pypi.org", "*.pypi.org", "pythonhosted.org", "*.pythonhosted.org", "cran.r-project.org", "*.cran.r-project.org", "r-project.org", ]
 # Scala/Java (Maven Central): ["repo1.maven.org", "*.maven.org", "repo.maven.apache.org", "*.maven.apache.org"]

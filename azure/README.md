@@ -142,8 +142,8 @@ monitor cost and accurately attribute Databricks usage to your organization's bu
 DBU usage reports for cost analysis.
 
 ## Security Analysis Tool
-Security Analysis Tool ([SAT](https://databricks-industry-solutions.github.io/security-analysis-tool/)) is enabled by default. It can be customized using the `sat_configuration` variable. 
-By default, SAT is installed in the hub workspace, also called the "WEB_AUTH" workspace.
+Security Analysis Tool ([SAT](https://databricks-industry-solutions.github.io/security-analysis-tool/)) is disabled by default. Enable and customize it with the `sat_configuration` variable.
+When enabled, SAT is installed in the hub workspace, also called the "WEB_AUTH" workspace.
 
 ### Changing the SAT workspace
 To change which workspace SAT is installed in, there are three modifications required to the `customizations.tf`:
