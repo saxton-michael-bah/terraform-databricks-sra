@@ -780,3 +780,130 @@ run "plan_test_no_log_alert_health_without_alerts" {
     error_message = "No health alert should be created when no log search alerts exist."
   }
 }
+
+# Finding 1 (whole-region egress): by default classic compute reaches storage through the subnet service endpoint
+# policy, the Databricks Event Hubs by FQDN, and no Sql endpoint at all, so the firewall has no service-tag rules.
+run "plan_test_classic_egress_narrowed" {
+  state_key = "classic_egress_narrowed"
+  command   = plan
+  variables {
+    create_hub                  = false
+    databricks_metastore_id     = "00000000-0000-0000-0000-000000000000"
+    resource_suffix             = "spoke"
+    workspace_vnet              = { cidr = "10.0.2.0/24" }
+    existing_ncc_id             = "mock-ncc-id"
+    existing_ncc_name           = "mock-ncc"
+    existing_network_policy_id  = "mock-policy-id"
+    create_spoke_firewall_rules = true
+    existing_firewall_policy_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-hub/providers/Microsoft.Network/firewallPolicies/fwp"
+    existing_cmk_ids = {
+      key_vault_id            = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/mock-rg/providers/Microsoft.KeyVault/vaults/mock-kv"
+      managed_disk_key_id     = "https://example-keyvault.vault.azure.net/keys/example/fdf067c93bbb4b22bff4d8b7a9a56217"
+      managed_services_key_id = "https://example-keyvault.vault.azure.net/keys/example/fdf067c93bbb4b22bff4d8b7a9a56217"
+    }
+    existing_hub_vnet = {
+      route_table_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-external-hub/providers/Microsoft.Network/routeTables/rt-external"
+      vnet_id        = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-external-hub/providers/Microsoft.Network/virtualNetworks/vnet-external-hub"
+    }
+  }
+  assert {
+    condition     = length(azurerm_firewall_policy_rule_collection_group.spoke[0].network_rule_collection) == 0
+    error_message = "No network rules for whole regional Storage, Sql or EventHub service tags should exist by default."
+  }
+  assert {
+    condition = anytrue([
+      for r in azurerm_firewall_policy_rule_collection_group.spoke[0].application_rule_collection[0].rule :
+      r.name == "adb-eventhub" && contains(r.destination_fqdns, "prod-eastus2-observabilityeventhubs.servicebus.windows.net")
+    ])
+    error_message = "Event Hubs egress should be an application rule to the region's Databricks observability endpoints."
+  }
+  assert {
+    condition     = databricks_disable_legacy_access_setting.spoke.disable_legacy_access[0].value == true
+    error_message = "Legacy access (workspace Hive metastore) should be disabled when legacy_hive_metastore_access is false."
+  }
+}
+
+run "plan_test_classic_egress_fallbacks" {
+  state_key = "classic_egress_fallbacks"
+  command   = plan
+  variables {
+    create_hub                   = false
+    databricks_metastore_id      = "00000000-0000-0000-0000-000000000000"
+    resource_suffix              = "spoke"
+    workspace_vnet               = { cidr = "10.0.2.0/24" }
+    existing_ncc_id              = "mock-ncc-id"
+    existing_ncc_name            = "mock-ncc"
+    existing_network_policy_id   = "mock-policy-id"
+    create_spoke_firewall_rules  = true
+    existing_firewall_policy_id  = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-hub/providers/Microsoft.Network/firewallPolicies/fwp"
+    classic_storage_access       = { service_endpoint_policy = false }
+    legacy_hive_metastore_access = true
+    existing_cmk_ids = {
+      key_vault_id            = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/mock-rg/providers/Microsoft.KeyVault/vaults/mock-kv"
+      managed_disk_key_id     = "https://example-keyvault.vault.azure.net/keys/example/fdf067c93bbb4b22bff4d8b7a9a56217"
+      managed_services_key_id = "https://example-keyvault.vault.azure.net/keys/example/fdf067c93bbb4b22bff4d8b7a9a56217"
+    }
+    existing_hub_vnet = {
+      route_table_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-external-hub/providers/Microsoft.Network/routeTables/rt-external"
+      vnet_id        = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-external-hub/providers/Microsoft.Network/virtualNetworks/vnet-external-hub"
+    }
+  }
+  assert {
+    condition     = toset([for r in azurerm_firewall_policy_rule_collection_group.spoke[0].network_rule_collection[0].rule : r.name]) == toset(["adb-storage", "adb-sql"])
+    error_message = "Opting out should restore only the Storage and Sql service-tag rules."
+  }
+  assert {
+    condition = alltrue([
+      for r in azurerm_firewall_policy_rule_collection_group.spoke[0].network_rule_collection[0].rule : toset(r.protocols) == toset(["TCP"])
+    ])
+    error_message = "Service-tag rules should allow TCP only (no UDP 443)."
+  }
+  assert {
+    condition     = databricks_disable_legacy_access_setting.spoke.disable_legacy_access[0].value == false
+    error_message = "legacy_hive_metastore_access = true should keep legacy access enabled."
+  }
+}
+
+run "plan_test_key_vault_ip_range_too_wide" {
+  state_key       = "kv_ip_wide"
+  command         = plan
+  expect_failures = [var.key_vault_allowed_ip_ranges]
+  variables {
+    key_vault_allowed_ip_ranges = ["0.0.0.0/0"]
+  }
+}
+
+run "plan_test_key_vault_ip_range_valid" {
+  state_key = "kv_ip_valid"
+  command   = plan
+  variables {
+    key_vault_allowed_ip_ranges = ["203.0.113.10", "198.51.100.0/24"]
+  }
+}
+
+run "plan_test_cmk_rotation_period_too_short" {
+  state_key       = "cmk_rotation_short"
+  command         = plan
+  expect_failures = [var.cmk_rotation_period]
+  variables {
+    cmk_rotation_period = "P3D"
+  }
+}
+
+run "plan_test_cmk_rotation_period_invalid" {
+  state_key       = "cmk_rotation_invalid"
+  command         = plan
+  expect_failures = [var.cmk_rotation_period]
+  variables {
+    cmk_rotation_period = "365 days"
+  }
+}
+
+run "plan_test_catalog_credentials_isolated" {
+  state_key = "catalog_isolated"
+  command   = plan
+  assert {
+    condition     = module.spoke_catalog.storage_credential_isolation_mode == "ISOLATION_MODE_ISOLATED" && module.spoke_catalog.external_location_isolation_mode == "ISOLATION_MODE_ISOLATED"
+    error_message = "The spoke catalog's storage credential and external location should be bound to the spoke workspace."
+  }
+}

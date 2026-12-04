@@ -32,6 +32,11 @@ All customers' telemetry lives in shared tables clustered by `tenant_id`. Isolat
   schemas; the isolation test also reports any privilege its principal holds there.
 - `hunt-platform-admins` holds `ALL_PRIVILEGES` on the catalog and therefore sees every tenant unfiltered. Treat it as
   break-glass: no standing members, just-in-time membership through Entra PIM, audited.
+- Accepted risk: the analyst views filter rows correctly and deny by default, but they are dynamic views, and
+  Databricks does not guarantee that a dynamic view stops a user inferring facts about rows it hides (for example from
+  predicates evaluated before the filter). "Fails closed" means no other tenant's rows are returned, not that nothing
+  about them can be inferred. Unity Catalog row filters on the tenant-bearing tables would be the stronger control;
+  they are not applied yet because their interaction with the owner's-rights views needs testing first.
 - `hunt-isolation-test` runs hourly as a principal that may see only the test tenant `zz_isolation_test`. A sentinel
   tenant `zz_isolation_other` belongs to a pod with no members. The job fails, and emails `alert_email_addresses`, if
   the principal:

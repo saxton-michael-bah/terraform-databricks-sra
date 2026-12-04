@@ -79,7 +79,7 @@ variable "ncc_id" {
 
 variable "catalog_isolation_mode" {
   type        = string
-  description = "(Optional) Isolation mode for catalog. Must be one of: ISOLATED, OPEN"
+  description = "(Optional) Isolation mode for the catalog, and for its storage credential and external location. Must be one of: ISOLATED, OPEN. ISOLATED binds all three to the workspace that creates them."
   default     = "ISOLATED"
 }
 

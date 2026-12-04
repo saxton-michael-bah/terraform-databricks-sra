@@ -17,7 +17,8 @@ set -euo pipefail
 usage="usage: $0 <tfvars-file> [sra|security|resiliency|all]  or  $0 --plan <plan-file> [scope]"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 AZURE_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-TF_DIR="$AZURE_DIR/tf"
+# POLICY_TF_DIR selects the stack to plan: azure/tf (default) or azure/hunting/infra.
+TF_DIR="${POLICY_TF_DIR:-$AZURE_DIR/tf}"
 SRA_POLICY="$AZURE_DIR/policy/sra"
 AVM_EXCEPTIONS="$AZURE_DIR/policy/avmsec/exception.rego"
 # OPA capabilities without http.send and net.lookup_ip_addr, so no policy (ours or upstream) can make network calls.

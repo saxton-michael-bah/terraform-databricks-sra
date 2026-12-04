@@ -132,10 +132,16 @@ test_net007_deny_collection_ignored if {
 }
 
 test_net008_whole_region_storage_tag if {
-	f.has(network.warn, "SRA-NET-008") with input as f.plan([rule_group("network", net_rule(["Storage.WestUS2"]))])
+	f.has(network.deny, "SRA-NET-008") with input as f.plan([rule_group("network", net_rule(["Storage.WestUS2"]))])
 }
 
 test_net008_other_tag_passes if {
 	rule := net_rule(["AzureActiveDirectory"])
-	not f.has(network.warn, "SRA-NET-008") with input as f.plan([rule_group("network", rule)])
+	not f.has(network.deny, "SRA-NET-008") with input as f.plan([rule_group("network", rule)])
+}
+
+test_net008_excepted_rule_group_passes if {
+	group := rule_group("network", net_rule(["Storage.WestUS2"]))
+	exceptions := {"SRA-NET-008": [{"address": "azurerm_firewall_policy_rule_collection_group.g", "reason": "test"}]}
+	not f.has(network.deny, "SRA-NET-008") with input as f.plan([group]) with data.sra.exceptions.by_rule as exceptions
 }

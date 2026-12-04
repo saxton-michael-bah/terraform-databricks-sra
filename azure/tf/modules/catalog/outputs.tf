@@ -22,3 +22,13 @@ output "catalog_name" {
   description = "Name of the catalog"
   value       = databricks_catalog.catalog.name
 }
+
+output "storage_credential_isolation_mode" {
+  description = "Isolation mode of the catalog's storage credential"
+  value       = databricks_storage_credential.unity_catalog.isolation_mode
+}
+
+output "external_location_isolation_mode" {
+  description = "Isolation mode of the catalog's external location"
+  value       = databricks_external_location.external_location.isolation_mode
+}

@@ -22,3 +22,27 @@ resource "azurerm_management_lock" "hunt_storage" {
 
   depends_on = [module.hunt_catalog, module.diagnostics]
 }
+
+# Spoke workspace admins are inside the all-tenant boundary (see README): they can grant themselves any secret scope,
+# including the ingest app's. This narrows what else they can do as the pipeline identity: they can no longer create
+# tokens for hunt-platform or set a job to run as it unless they hold the Service Principal User role on it.
+resource "databricks_restrict_workspace_admins_setting" "this" {
+  provider = databricks.workspace
+
+  restrict_workspace_admins {
+    status = "RESTRICT_TOKENS_AND_JOB_RUN_AS"
+  }
+}
+
+# Hunting principals are denied classic compute, but the account's default Personal Compute policy (ON) lets every user
+# create a single-node classic cluster, whose egress is the firewall's rather than the serverless network policy's.
+# DELEGATE makes each workspace grant that policy explicitly. This is an account-wide setting: it affects every workspace
+# in the account, so grant the Personal Compute policy to the groups that still need it.
+resource "databricks_account_setting_v2" "personal_compute" {
+  provider = databricks.account
+
+  name = "personal_compute"
+  personal_compute = {
+    value = "DELEGATE"
+  }
+}

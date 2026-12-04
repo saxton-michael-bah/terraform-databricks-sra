@@ -1,4 +1,12 @@
 locals {
+  data_service_network_rules = [
+    for rule in [
+      var.classic_egress.storage_service_tag ? { name = "adb-storage", tag = lookup(local.service_tags, "storage", "Storage"), port = "443" } : null,
+      var.classic_egress.sql_service_tag ? { name = "adb-sql", tag = lookup(local.service_tags, "sql", "Sql"), port = "3306" } : null,
+      length(var.classic_egress.eventhub_fqdns) == 0 ? { name = "adb-eventhub", tag = lookup(local.service_tags, "eventhub", "EventHub"), port = "9093" } : null,
+    ] : rule if rule != null
+  ]
+
   firewall_application_rules = [
     for rule in [
       {
@@ -31,6 +39,18 @@ locals {
           }
         ])
       },
+      # Kafka over TLS to the Databricks observability Event Hubs; matched on the TLS SNI, so only these hosts pass.
+      length(var.classic_egress.eventhub_fqdns) > 0 ? {
+        name              = "adb-eventhub"
+        source_ip_groups  = [azurerm_ip_group.this.id]
+        destination_fqdns = var.classic_egress.eventhub_fqdns
+        protocols = toset([
+          {
+            port = "9093",
+            type = "Https"
+          }
+        ])
+      } : null,
       length(var.public_repos) > 0 ? {
         name              = "public-repos"
         source_ip_groups  = [azurerm_ip_group.this.id]
@@ -102,35 +122,26 @@ resource "azurerm_firewall_policy_rule_collection_group" "this" {
   firewall_policy_id = azurerm_firewall_policy.this[0].id
   priority           = 200
 
-  # Define network rule collection within the rule collection group
-  network_rule_collection {
-    name     = "${var.resource_suffix}-databricks-network-rc"
-    priority = 100
-    action   = "Allow"
+  # Network rules for Azure data services, each to the narrowest destination that works (see var.classic_egress).
+  # Storage normally goes through the spoke subnets' service endpoint policy and Event Hubs through the FQDN application
+  # rule below, so this collection is only present for the fallbacks.
+  dynamic "network_rule_collection" {
+    for_each = length(local.data_service_network_rules) > 0 ? [1] : []
+    content {
+      name     = "${var.resource_suffix}-databricks-network-rc"
+      priority = 100
+      action   = "Allow"
 
-    # Define rules within the network rule collection
-    rule {
-      name                  = "adb-storage"
-      protocols             = ["TCP", "UDP"]
-      source_ip_groups      = [azurerm_ip_group.this.id]
-      destination_addresses = [lookup(local.service_tags, "storage", "Storage")]
-      destination_ports     = ["443"]
-    }
-
-    rule {
-      name                  = "adb-sql"
-      protocols             = ["TCP"]
-      source_ip_groups      = [azurerm_ip_group.this.id]
-      destination_addresses = [lookup(local.service_tags, "sql", "Sql")]
-      destination_ports     = ["3306"]
-    }
-
-    rule {
-      name                  = "adb-eventhub"
-      protocols             = ["TCP"]
-      source_ip_groups      = [azurerm_ip_group.this.id]
-      destination_addresses = [lookup(local.service_tags, "eventhub", "EventHub")]
-      destination_ports     = ["9093"]
+      dynamic "rule" {
+        for_each = local.data_service_network_rules
+        content {
+          name                  = rule.value.name
+          protocols             = ["TCP"]
+          source_ip_groups      = [azurerm_ip_group.this.id]
+          destination_addresses = [rule.value.tag]
+          destination_ports     = [rule.value.port]
+        }
+      }
     }
   }
 

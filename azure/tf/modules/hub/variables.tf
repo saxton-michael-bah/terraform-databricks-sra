@@ -151,3 +151,13 @@ variable "storage_replication_type" {
   description = "(Optional) Replication for the flow-log storage account"
   default     = "GZRS"
 }
+
+variable "classic_egress" {
+  type = object({
+    storage_service_tag = optional(bool, false)
+    sql_service_tag     = optional(bool, false)
+    eventhub_fqdns      = optional(list(string), [])
+  })
+  description = "(Optional) Azure data service egress for classic compute. storage_service_tag and sql_service_tag add network rules for the whole regional service tag; leave them false when storage goes through a service endpoint policy and legacy Hive metastore access is disabled. eventhub_fqdns are the Azure Databricks observability Event Hubs endpoints for the region; when empty, the regional EventHub service tag is allowed instead."
+  default     = {}
+}

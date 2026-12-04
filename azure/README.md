@@ -145,6 +145,20 @@ DBU usage reports for cost analysis.
 Security Analysis Tool ([SAT](https://databricks-industry-solutions.github.io/security-analysis-tool/)) is disabled by default. Enable and customize it with the `sat_configuration` variable.
 When enabled, SAT is installed in the hub workspace, also called the "WEB_AUTH" workspace.
 
+### Before enabling SAT
+SAT runs as a service principal with the Databricks **account admin** role, and stores that principal's client secret
+in a secret scope in the hub workspace. Anyone who is an admin of the hub workspace can read it, and Azure Contributor
+or Owner on the hub workspace (or on the hub resource group, which also holds the firewall and Key Vault) makes a user a
+workspace admin. That makes all of these people account admins in effect, with access to every workspace and catalog.
+
+- Limit Contributor and Owner on the hub resource group and the hub workspace to the people who already administer
+  the Databricks account, and review those assignments.
+- The secret of an SRA-created principal expires after `sat_service_principal.secret_rotation_days` (default 90) and is
+  replaced on the next apply after that, so apply at least that often. A principal you bring yourself is not rotated.
+- The SAT module is pinned to a commit, but it creates a workspace Git folder that tracks the upstream `main` branch
+  and installs the `dbl-sat-sdk` package without a version. That code runs next to the secret: review it, or vendor a
+  copy, before enabling SAT.
+
 ### Changing the SAT workspace
 To change which workspace SAT is installed in, there are three modifications required to the `customizations.tf`:
 

@@ -42,6 +42,7 @@ module "hub" {
   is_firewall_enabled         = true
   firewall_sku                = var.hub_firewall_sku
   firewall_availability_zones = var.hub_firewall_availability_zones
+  classic_egress              = local.classic_egress
   flow_log_storage_enabled    = var.flow_logs.enabled
   storage_replication_type    = var.storage_replication_type
   client_config               = data.azurerm_client_config.current

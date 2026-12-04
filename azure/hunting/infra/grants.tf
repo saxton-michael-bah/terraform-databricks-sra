@@ -44,17 +44,30 @@ resource "databricks_grants" "catalog" {
 }
 
 # Registry volume: the pipeline reads it. Nobody else needs the control schema; the analyst views read the mapping
-# with the view owner's rights.
+# with the view owner's rights. READ_VOLUME is granted on the registry volume itself rather than the schema, so the
+# pipeline cannot read any other volume later added to the control schema.
 resource "databricks_grants" "control" {
   provider = databricks.workspace
   schema   = databricks_schema.this["control"].id
 
   grant {
     principal  = local.platform_sp
-    privileges = ["USE_SCHEMA", "READ_VOLUME"]
+    privileges = ["USE_SCHEMA"]
   }
 
   depends_on = [databricks_grants.catalog]
+}
+
+resource "databricks_grants" "config_volume" {
+  provider = databricks.workspace
+  volume   = databricks_volume.config.id
+
+  grant {
+    principal  = local.platform_sp
+    privileges = ["READ_VOLUME"]
+  }
+
+  depends_on = [databricks_grants.control]
 }
 
 resource "databricks_grants" "pipeline" {

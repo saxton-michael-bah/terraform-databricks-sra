@@ -75,3 +75,12 @@ jobs:
 
       - name: Scan Terraform source (trivy)
         run: make trivy
+
+      - uses: hashicorp/setup-terraform@v3
+        name: Install Terraform
+        with:
+          terraform_version: 1.11.4
+          terraform_wrapper: false
+
+      - name: Offline plan tests, every provider mocked (terraform test)
+        run: make plan-test

@@ -24,10 +24,22 @@ resource "azuread_service_principal" "sat" {
   owners    = [data.azurerm_client_config.current.object_id]
 }
 
+# The SAT principal is an account admin, so its secret expires and is replaced on the first apply after the rotation
+# date, which also updates the copy in the SAT secret scope.
+resource "time_rotating" "sat_secret" {
+  count = local.create_sat_sp ? 1 : 0
+
+  rotation_days = var.sat_service_principal.secret_rotation_days
+}
+
 resource "azuread_service_principal_password" "sat" {
   count = local.create_sat_sp ? 1 : 0
 
   service_principal_id = azuread_service_principal.sat[0].id
+  end_date             = time_rotating.sat_secret[0].rotation_rfc3339
+  rotate_when_changed = {
+    rotation = time_rotating.sat_secret[0].id
+  }
 }
 
 data "azurerm_subscription" "sat" {

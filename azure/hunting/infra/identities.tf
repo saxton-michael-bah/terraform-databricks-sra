@@ -10,14 +10,30 @@ resource "databricks_group" "pods" {
   display_name = each.value
 }
 
+# The fleet, admin and pod groups grant different tenant visibility, so their names must differ: a shared name would
+# put the same account group in two roles.
 resource "databricks_group" "fleet" {
   provider     = databricks.account
   display_name = var.fleet_group_name
+
+  lifecycle {
+    precondition {
+      condition     = var.fleet_group_name != var.admins_group_name && !contains(values(local.pod_groups), var.fleet_group_name)
+      error_message = "fleet_group_name must differ from admins_group_name and from every pod group name (hunt-pod-<key>)."
+    }
+  }
 }
 
 resource "databricks_group" "admins" {
   provider     = databricks.account
   display_name = var.admins_group_name
+
+  lifecycle {
+    precondition {
+      condition     = !contains(values(local.pod_groups), var.admins_group_name)
+      error_message = "admins_group_name must differ from every pod group name (hunt-pod-<key>)."
+    }
+  }
 }
 
 # ---------------

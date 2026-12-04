@@ -9,6 +9,8 @@ by_rule := {
 		"address": flow_logs,
 		"reason": concat(" ", [
 			"Network Watcher writes flow logs with the account key; it does not support Entra ID for this.",
+			"Microsoft documents that rotating the account's access keys stops flow logs",
+			"(learn.microsoft.com/azure/network-watcher/nsg-flow-logs-overview, Storage account).",
 			"Nothing else uses the account. See tf/modules/hub/flow_log_storage.tf.",
 		]),
 	}],
@@ -16,7 +18,9 @@ by_rule := {
 		"address": flow_logs,
 		"reason": concat(" ", [
 			"Network Watcher reaches the account as a trusted service through the public endpoint's firewall,",
-			"which denies everything else. See tf/modules/hub/flow_log_storage.tf.",
+			"which denies everything else. This is Microsoft's",
+			"documented setup (learn.microsoft.com/azure/network-watcher/frequently-asked-questions, flow logs",
+			"with a storage account behind a firewall). See tf/modules/hub/flow_log_storage.tf.",
 		]),
 	}],
 	"SRA-ST-006": [{

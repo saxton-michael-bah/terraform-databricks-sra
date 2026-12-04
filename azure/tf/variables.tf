@@ -284,16 +284,21 @@ variable "sat_configuration" {
 
 variable "sat_service_principal" {
   type = object({
-    client_id     = optional(string, "")
-    client_secret = optional(string, "")
-    name          = optional(string, "spSAT")
+    client_id            = optional(string, "")
+    client_secret        = optional(string, "")
+    name                 = optional(string, "spSAT")
+    secret_rotation_days = optional(number, 90)
   })
   default = {}
+  validation {
+    condition     = var.sat_service_principal.secret_rotation_days >= 1 && var.sat_service_principal.secret_rotation_days <= 365
+    error_message = "sat_service_principal.secret_rotation_days must be between 1 and 365."
+  }
   validation {
     condition     = var.sat_service_principal.client_id == "" && var.sat_service_principal.client_secret == "" || var.sat_service_principal.client_id != "" && var.sat_service_principal.client_secret != ""
     error_message = "Both a client_id and client_secret must be provided for SAT if either are provided"
   }
-  description = "(Optional) Service principal configuration for running SAT. If this is not provided, a service principal will be created. The created service principal name can be configured with the name field in this variable."
+  description = "(Optional) Service principal configuration for running SAT. If this is not provided, a service principal will be created. The created service principal name can be configured with the name field in this variable. The created principal's secret expires after secret_rotation_days and is replaced on the first apply after that, so apply at least that often while SAT is enabled."
   sensitive   = true
 }
 
@@ -435,12 +440,30 @@ variable "key_vault_allowed_ip_ranges" {
   type        = list(string)
   description = "(Optional) Public IPs or CIDRs allowed through the hub CMK key vault firewall. Terraform creates keys through the vault's data plane, so a runner outside the hub VNet must be listed here for the initial deployment. When empty (recommended once a private runner exists), public network access to the vault is disabled."
   default     = []
+
+  validation {
+    condition     = alltrue([for r in var.key_vault_allowed_ip_ranges : can(cidrhost(strcontains(r, "/") ? r : "${r}/32", 0)) && !strcontains(r, ":")])
+    error_message = "Each key_vault_allowed_ip_ranges entry must be an IPv4 address or CIDR."
+  }
+  validation {
+    condition     = alltrue([for r in var.key_vault_allowed_ip_ranges : !strcontains(r, "/") || tonumber(split("/", r)[1]) >= 16])
+    error_message = "key_vault_allowed_ip_ranges entries must be /16 or narrower; 0.0.0.0/0 or other very wide ranges would open the key vault to the internet."
+  }
 }
 
 variable "cmk_rotation_period" {
   type        = string
   description = "(Optional) ISO 8601 duration after which the hub customer-managed keys automatically rotate to a new version"
   default     = "P365D"
+
+  validation {
+    condition     = can(regex("^P([0-9]+Y)?([0-9]+M)?([0-9]+D)?$", var.cmk_rotation_period)) && var.cmk_rotation_period != "P"
+    error_message = "cmk_rotation_period must be an ISO 8601 duration in years, months and/or days, for example P90D or P1Y."
+  }
+  validation {
+    condition     = !can(regex("^P[0-9]+D$", var.cmk_rotation_period)) || tonumber(trimsuffix(trimprefix(var.cmk_rotation_period, "P"), "D")) >= 7
+    error_message = "cmk_rotation_period must be at least 7 days (Azure Key Vault's minimum rotation interval)."
+  }
 }
 
 variable "existing_log_analytics_workspace_id" {
@@ -535,4 +558,34 @@ variable "subscription_baseline" {
     - nist_policy: the built-in NIST SP 800-53 Rev. 5 initiative is assigned in audit-only mode (nothing is blocked).
   EOT
   default     = {}
+}
+
+# ------------------------------------------------------------------
+# Classic compute egress to Azure data services. The firewall is the only egress control for classic compute, so whole
+# regional service tags there would let a cluster send data to any storage account, Event Hubs namespace or MySQL server
+# in the region, including ones outside your organisation.
+variable "classic_storage_access" {
+  type = object({
+    service_endpoint_policy     = optional(bool, true)
+    global_service_endpoint     = optional(bool, false)
+    allowed_storage_account_ids = optional(list(string), [])
+  })
+  description = <<-EOT
+    (Optional) How classic compute reaches Azure Storage. With service_endpoint_policy (default) the spoke workspace
+    subnets get a Microsoft.Storage service endpoint and a service endpoint policy that allows only Azure Databricks
+    managed storage (the /services/Azure/Databricks alias) and allowed_storage_account_ids; the firewall then has no
+    Storage rule. Storage accounts reached through private endpoints (DBFS root, Unity Catalog) need not be listed.
+    Set global_service_endpoint when the region keeps secondary artifact storage in another region (see
+    https://learn.microsoft.com/azure/databricks/resources/ip-domain-region). Requires a workspace created on or after
+    14 July 2025, or the feature enabled by your Databricks account team. Set service_endpoint_policy = false to fall
+    back to a firewall rule for the regional Storage service tag; it is also used when the spoke VNet is not created
+    by SRA (workspace_vnet = null).
+  EOT
+  default     = {}
+}
+
+variable "legacy_hive_metastore_access" {
+  type        = bool
+  description = "(Optional) Keep the spoke workspace's legacy features (workspace Hive metastore, DBFS root and mounts) and allow classic compute to the regional Sql service tag on TCP 3306, which reaches every Azure Database for MySQL server in the region. When false (default), legacy access is disabled on the workspace and the firewall has no Sql rule."
+  default     = false
 }

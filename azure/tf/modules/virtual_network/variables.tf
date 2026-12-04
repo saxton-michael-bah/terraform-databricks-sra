@@ -106,3 +106,13 @@ variable "private_dns_zone_names" {
   description = "(Optional) Names of the private DNS zones created for the Databricks backend, DBFS DFS, and DBFS blob private endpoints. Defaults to the Azure Commercial zone names"
   default     = {}
 }
+
+variable "storage_service_endpoint_policy" {
+  type = object({
+    enabled             = optional(bool, false)
+    global              = optional(bool, false)
+    storage_account_ids = optional(list(string), [])
+  })
+  description = "(Optional) Give the workspace subnets a storage service endpoint (Microsoft.Storage, or Microsoft.Storage.Global when global) and a service endpoint policy allowing only Azure Databricks managed storage (/services/Azure/Databricks) and storage_account_ids. Any other storage account is blocked."
+  default     = {}
+}

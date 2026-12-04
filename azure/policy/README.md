@@ -4,9 +4,10 @@ Checks that the Azure SRA Terraform plan matches its security design before it i
 
 | Command | What it runs | Needs credentials |
 |---|---|---|
-| `make policy-ci` | Regal lint and unit tests for the rules in this folder, and a Trivy scan of `tf/` and `hunting/infra/`. CI runs this on every change (`.github/workflows/azure-policy.yml`). | No |
+| `make policy-ci` | Regal lint and unit tests for the rules in this folder, a Trivy scan of `tf/` and `hunting/infra/`, and both stacks' offline plan tests (every provider mocked). CI runs this on every change (`.github/workflows/azure-policy.yml`). | No |
 | `make policy TFVARS=tf/my.tfvars` | `policy-ci`, then plans `tf/` and checks the plan. | `az login` |
 | `make policy PLAN=tf/sra.tfplan` | `policy-ci`, then checks an existing plan (binary or JSON). | No |
+| `make policy-plan-hunting TFVARS=hunting/infra/my.tfvars` | Plans `hunting/infra` and checks it against the SRA rules (`PLAN=` for an existing plan). | `az login` |
 
 Add `SCOPE=sra`, `security` or `resiliency` to check the plan against one rule set only. Tools: `regal`, `conftest`,
 `trivy`, and `terraform` for planning.
@@ -35,6 +36,7 @@ sra/
   storage/      storage accounts                                          (SRA-ST-*)
   keyvault/     Key Vault and keys                                        (SRA-KV-*)
   monitoring/   Log Analytics                                             (SRA-LOG-*)
+  access/       Databricks grants, secret ACLs, permissions, admin and compute settings (SRA-ACC-*)
 avmsec/         exceptions to the upstream avmsec rules
 ```
 

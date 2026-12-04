@@ -59,6 +59,22 @@ deny contains lib.msg("SRA-NET-007", "SC-7(5)", fr.r, $"{fr.kind} rule {fr.rule.
 	open_destination(fr.rule)
 }
 
+# SRA-NET-008: a whole-service tag lets classic compute send data to any account in the region, including ones outside
+# your organisation. SRA uses a storage service endpoint policy and Event Hubs FQDNs instead
+# (var.classic_storage_access, var.legacy_hive_metastore_access); record an exception to opt back into a service tag.
+deny contains lib.msg("SRA-NET-008", "AC-4", fr.r, text) if {
+	some fr in firewall_rules
+	fr.kind == "network"
+	not lib.excepted("SRA-NET-008", fr.r)
+	some d in fr.rule.destination_addresses
+	split(d, ".")[0] in data_service_tags
+	protocols := concat("/", fr.rule.protocols)
+	text := concat(" ", [
+		$"network rule {fr.rule.name} allows every {d} endpoint in the region ({protocols});",
+		"data can leave to accounts outside your organisation",
+	])
+}
+
 # SRA-NET-006: Azure default outbound access gives subnets an implicit internet path that bypasses the firewall.
 # METADATA
 # title: SRA network warnings
@@ -71,20 +87,6 @@ warn contains lib.msg(
 	some r in lib.resources("azurerm_subnet")
 	not r.change.after.name in platform_subnets
 	r.change.after.default_outbound_access_enabled == true
-}
-
-# SRA-NET-008: a whole-service tag lets classic compute send data to any account in the region, including ones outside
-# your organisation. Narrow it with a service endpoint policy or per-account FQDN rules.
-warn contains lib.msg("SRA-NET-008", "AC-4", fr.r, text) if {
-	some fr in firewall_rules
-	fr.kind == "network"
-	some d in fr.rule.destination_addresses
-	split(d, ".")[0] in data_service_tags
-	protocols := concat("/", fr.rule.protocols)
-	text := concat(" ", [
-		$"network rule {fr.rule.name} allows every {d} endpoint in the region ({protocols});",
-		"data can leave to accounts outside your organisation",
-	])
 }
 
 # Azure-managed subnets that need their own internet path.

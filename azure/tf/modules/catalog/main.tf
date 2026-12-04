@@ -21,6 +21,8 @@ resource "databricks_storage_credential" "unity_catalog" {
   name          = "cred-${var.resource_suffix}"
   metastore_id  = var.metastore_id
   force_destroy = var.force_destroy
+  # Isolated, so only the workspace that creates it (this catalog's workspace) can use it, like the catalog itself.
+  isolation_mode = var.catalog_isolation_mode == "ISOLATED" ? "ISOLATION_MODE_ISOLATED" : "ISOLATION_MODE_OPEN"
   azure_managed_identity {
     access_connector_id = azurerm_databricks_access_connector.unity_catalog.id
   }
@@ -33,6 +35,7 @@ resource "databricks_external_location" "external_location" {
   name            = azurerm_storage_account.unity_catalog.name
   force_destroy   = var.force_destroy
   url             = local.uc_abfss_url
+  isolation_mode  = var.catalog_isolation_mode == "ISOLATED" ? "ISOLATION_MODE_ISOLATED" : "ISOLATION_MODE_OPEN"
 
   lifecycle {
     ignore_changes = [effective_file_event_queue]

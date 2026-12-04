@@ -35,6 +35,11 @@ module "spoke_network" {
     new_bits        = var.workspace_vnet.new_bits
     add_to_ip_group = var.create_hub || var.create_spoke_firewall_rules
   }
+  storage_service_endpoint_policy = {
+    enabled             = local.storage_service_endpoint_policy
+    global              = var.classic_storage_access.global_service_endpoint
+    storage_account_ids = var.classic_storage_access.allowed_storage_account_ids
+  }
 }
 
 module "spoke_workspace" {
@@ -70,8 +75,9 @@ module "spoke_workspace" {
 resource "databricks_disable_legacy_access_setting" "spoke" {
   provider = databricks.spoke_workspace
 
+  # Legacy access off means no workspace Hive metastore, so the firewall needs no Sql rule (local.classic_egress).
   disable_legacy_access {
-    value = true
+    value = !var.legacy_hive_metastore_access
   }
 
   depends_on = [module.spoke_workspace]
@@ -139,6 +145,14 @@ locals {
   # Service tags scoped to the deployment region (same pattern as modules/hub/locals.tf)
   spoke_fw_service_tags = { for service, tag in data.azurerm_network_service_tags.spoke : lower(service) => tag.name }
 
+  spoke_fw_data_service_rules = [
+    for rule in [
+      local.classic_egress.storage_service_tag ? { name = "adb-storage", tag = lookup(local.spoke_fw_service_tags, "storage", "Storage"), port = "443" } : null,
+      local.classic_egress.sql_service_tag ? { name = "adb-sql", tag = lookup(local.spoke_fw_service_tags, "sql", "Sql"), port = "3306" } : null,
+      length(local.classic_egress.eventhub_fqdns) == 0 ? { name = "adb-eventhub", tag = lookup(local.spoke_fw_service_tags, "eventhub", "EventHub"), port = "9093" } : null,
+    ] : rule if rule != null
+  ]
+
   # Application rules (same pattern as modules/hub/firewall.tf)
   spoke_fw_application_rules = var.create_spoke_firewall_rules ? [
     for rule in [
@@ -160,6 +174,14 @@ locals {
           { port = "443", type = "Https" }
         ])
       },
+      length(local.classic_egress.eventhub_fqdns) > 0 ? {
+        name              = "adb-eventhub"
+        source_ip_groups  = [azurerm_ip_group.spoke[0].id]
+        destination_fqdns = local.classic_egress.eventhub_fqdns
+        protocols = toset([
+          { port = "9093", type = "Https" }
+        ])
+      } : null,
       length(var.allowed_fqdns) > 0 ? {
         name              = "public-repos"
         source_ip_groups  = [azurerm_ip_group.spoke[0].id]
@@ -179,33 +201,24 @@ resource "azurerm_firewall_policy_rule_collection_group" "spoke" {
   firewall_policy_id = var.existing_firewall_policy_id
   priority           = 300
 
-  network_rule_collection {
-    name     = "${var.resource_suffix}-databricks-network-rc"
-    priority = 100
-    action   = "Allow"
+  # Same narrowing as the hub firewall (modules/hub/firewall.tf): only the data-service fallbacks are network rules.
+  dynamic "network_rule_collection" {
+    for_each = length(local.spoke_fw_data_service_rules) > 0 ? [1] : []
+    content {
+      name     = "${var.resource_suffix}-databricks-network-rc"
+      priority = 100
+      action   = "Allow"
 
-    rule {
-      name                  = "adb-storage"
-      protocols             = ["TCP", "UDP"]
-      source_ip_groups      = [azurerm_ip_group.spoke[0].id]
-      destination_addresses = [lookup(local.spoke_fw_service_tags, "storage", "Storage")]
-      destination_ports     = ["443"]
-    }
-
-    rule {
-      name                  = "adb-sql"
-      protocols             = ["TCP"]
-      source_ip_groups      = [azurerm_ip_group.spoke[0].id]
-      destination_addresses = [lookup(local.spoke_fw_service_tags, "sql", "Sql")]
-      destination_ports     = ["3306"]
-    }
-
-    rule {
-      name                  = "adb-eventhub"
-      protocols             = ["TCP"]
-      source_ip_groups      = [azurerm_ip_group.spoke[0].id]
-      destination_addresses = [lookup(local.spoke_fw_service_tags, "eventhub", "EventHub")]
-      destination_ports     = ["9093"]
+      dynamic "rule" {
+        for_each = local.spoke_fw_data_service_rules
+        content {
+          name                  = rule.value.name
+          protocols             = ["TCP"]
+          source_ip_groups      = [azurerm_ip_group.spoke[0].id]
+          destination_addresses = [rule.value.tag]
+          destination_ports     = [rule.value.port]
+        }
+      }
     }
   }
 
