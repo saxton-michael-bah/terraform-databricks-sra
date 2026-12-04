@@ -1,0 +1,75 @@
+# Security and policy checks for the Azure SRA that need no cloud credentials: lint and unit-test the Rego rules in
+# azure/policy, and scan the Terraform source with Trivy. The plan-based checks (scripts/policy-check.sh) need an
+# authenticated Azure and Databricks session and run with `make policy` before apply.
+
+name: Azure Policy
+on:
+  push:
+    paths:
+      - 'azure/policy/**'
+      - 'azure/tf/**'
+      - 'azure/scripts/policy-check.sh'
+      - 'azure/Makefile'
+      - '.github/workflows/azure-policy.yml'
+  pull_request:
+    paths:
+      - 'azure/policy/**'
+      - 'azure/tf/**'
+      - 'azure/scripts/policy-check.sh'
+      - 'azure/Makefile'
+      - '.github/workflows/azure-policy.yml'
+
+permissions:
+  contents: read
+
+# Tools are pinned by version and SHA-256 so a changed release cannot run in CI unnoticed. To upgrade, update the
+# version and the checksum from the release's checksums file together.
+env:
+  REGAL_VERSION: 0.43.0
+  REGAL_SHA256: 5e7d030064e307d54e6ffa3d85b8d9052d3d40b7afa10262c86c886f8a76559d
+  CONFTEST_VERSION: 0.71.1
+  CONFTEST_SHA256: c3f6b2a753bd56e377a1e51a95ae3e057f926f2e9139f7d5b5dfbbaf810f7985
+  TRIVY_VERSION: 0.74.0
+  TRIVY_SHA256: 2ae6fe3ee734b7fdf11335663e18c75ea12dccc76062f09f164a3b0f8be4371a
+
+jobs:
+  azure-policy:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: azure
+    steps:
+      - uses: actions/checkout@v4
+        name: Checkout source code
+
+      - name: Install regal, conftest and trivy
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          mkdir -p bin
+          base=https://github.com
+
+          curl -fsSLo bin/regal "$base/open-policy-agent/regal/releases/download/v${REGAL_VERSION}/regal_Linux_x86_64"
+          echo "${REGAL_SHA256}  bin/regal" | sha256sum -c -
+          chmod +x bin/regal
+
+          curl -fsSLo conftest.tgz \
+            "$base/open-policy-agent/conftest/releases/download/v${CONFTEST_VERSION}/conftest_${CONFTEST_VERSION}_Linux_x86_64.tar.gz"
+          echo "${CONFTEST_SHA256}  conftest.tgz" | sha256sum -c -
+          tar -xzf conftest.tgz -C bin conftest
+
+          curl -fsSLo trivy.tgz \
+            "$base/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          echo "${TRIVY_SHA256}  trivy.tgz" | sha256sum -c -
+          tar -xzf trivy.tgz -C bin trivy
+
+          echo "$PWD/bin" >> "$GITHUB_PATH"
+
+      - name: Lint Rego (regal)
+        run: make policy-lint
+
+      - name: Unit-test SRA rules (conftest verify)
+        run: make policy-test
+
+      - name: Scan Terraform source (trivy)
+        run: make trivy

@@ -11,6 +11,7 @@
 # example: *tfplan*
 tfplan.binary
 tfplan.json
+*.tfplan
 
 # Local .terraform directories
 **/.terraform/*

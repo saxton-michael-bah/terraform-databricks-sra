@@ -1,39 +1,77 @@
 #!/usr/bin/env bash
-# Runs the Azure Verified Modules policy library (avmsec security rules, aligned to the Microsoft Cloud Security
-# Benchmark, and the Azure Proactive Resiliency Library v2) against a Terraform plan of azure/tf with conftest.
+# Checks a Terraform plan of azure/tf with conftest against:
+#   sra         the SRA rules in azure/policy/sra (NIST 800-53 mapped; see azure/policy/README.md)
+#   security    Azure Verified Modules security rules (avmsec, aligned to the Microsoft Cloud Security Benchmark)
+#   resiliency  Azure Proactive Resiliency Library v2
+#   all         all of the above (default)
 #
-# Usage: scripts/policy-check.sh <tfvars-file> [security|resiliency|all]   (default: all)
+# Usage: scripts/policy-check.sh <tfvars-file> [scope]       plans azure/tf with the tfvars file, then checks the plan
+#        scripts/policy-check.sh --plan <file> [scope]      checks an existing plan (binary from -out, or its JSON)
 #
-# Requires terraform, conftest, git, and an authenticated `az login` (the plan reads Azure and Databricks account data).
-# The library is cloned locally because conftest's --update cannot fetch it: the repo contains symlinks, which
+# Planning requires terraform and an authenticated `az login` (the plan reads Azure and Databricks account data).
+# The upstream library is cloned and pinned to POLICY_LIBRARY_REF so new upstream rules cannot change results without
+# a commit here. It is cloned rather than fetched with conftest --update because the repo contains symlinks, which
 # go-getter refuses to copy. Set POLICY_LIBRARY_DIR to use a different clone location.
 set -euo pipefail
 
-TFVARS="${1:?usage: $0 <tfvars-file> [security|resiliency|all]}"
-SCOPE="${2:-all}"
+usage="usage: $0 <tfvars-file> [sra|security|resiliency|all]  or  $0 --plan <plan-file> [scope]"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-TF_DIR="$SCRIPT_DIR/../tf"
+AZURE_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+TF_DIR="$AZURE_DIR/tf"
+SRA_POLICY="$AZURE_DIR/policy/sra"
+AVM_EXCEPTIONS="$AZURE_DIR/policy/avmsec/exception.rego"
 LIB_DIR="${POLICY_LIBRARY_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/policy-library-avm}"
-EXCEPTIONS="$TF_DIR/policy/exception.rego"
-TFVARS_ABS="$(cd "$(dirname "$TFVARS")" && pwd)/$(basename "$TFVARS")"
+LIB_REF="${POLICY_LIBRARY_REF:-c840dd700c58d47573aaa48446879c4fb62e1cbc}"
 
-if [ -d "$LIB_DIR/.git" ]; then
-  git -C "$LIB_DIR" pull --quiet --ff-only
+abspath() { echo "$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"; }
+
+if [ "${1:-}" = "--plan" ]; then
+  PLAN_FILE="$(abspath "${2:?$usage}")"
+  SCOPE="${3:-all}"
 else
-  git clone --quiet --depth 1 https://github.com/Azure/policy-library-avm.git "$LIB_DIR"
+  TFVARS="$(abspath "${1:?$usage}")"
+  SCOPE="${2:-all}"
 fi
 
 case "$SCOPE" in
-  security)   POLICY_ARGS=(-p "$LIB_DIR/policy/avmsec" -p "$LIB_DIR/policy/common") ;;
-  resiliency) POLICY_ARGS=(-p "$LIB_DIR/policy/Azure-Proactive-Resiliency-Library-v2" -p "$LIB_DIR/policy/common") ;;
-  all)        POLICY_ARGS=(-p "$LIB_DIR/policy") ;;
-  *) echo "unknown scope '$SCOPE' (expected security, resiliency, or all)" >&2; exit 2 ;;
+  sra|security|resiliency|all) ;;
+  *) echo "unknown scope '$SCOPE'" >&2; echo "$usage" >&2; exit 2 ;;
 esac
-[ -f "$EXCEPTIONS" ] && POLICY_ARGS+=(-p "$EXCEPTIONS")
 
-cd "$TF_DIR"
-terraform init -input=false >/dev/null
-terraform plan -input=false -var-file="$TFVARS_ABS" -out=tfplan.binary
-terraform show -json tfplan.binary > tfplan.json
+# Plans contain tenant, subscription and resource details: keep them out of the repo and remove them on exit.
+WORK_DIR="$(mktemp -d)"
+trap 'rm -rf "$WORK_DIR"' EXIT
+PLAN_JSON="$WORK_DIR/tfplan.json"
 
-conftest test --all-namespaces "${POLICY_ARGS[@]}" tfplan.json
+if [ -n "${PLAN_FILE:-}" ]; then
+  if jq -e '.resource_changes' "$PLAN_FILE" >/dev/null 2>&1; then
+    cp "$PLAN_FILE" "$PLAN_JSON"
+  else
+    terraform -chdir="$TF_DIR" show -json "$PLAN_FILE" > "$PLAN_JSON"
+  fi
+else
+  terraform -chdir="$TF_DIR" init -input=false >/dev/null
+  terraform -chdir="$TF_DIR" plan -input=false -var-file="$TFVARS" -out="$WORK_DIR/tfplan.binary"
+  terraform -chdir="$TF_DIR" show -json "$WORK_DIR/tfplan.binary" > "$PLAN_JSON"
+fi
+
+POLICY_ARGS=()
+if [ "$SCOPE" != "sra" ]; then
+  if [ ! -d "$LIB_DIR/.git" ]; then
+    git clone --quiet https://github.com/Azure/policy-library-avm.git "$LIB_DIR"
+  fi
+  if ! git -C "$LIB_DIR" cat-file -e "$LIB_REF^{commit}" 2>/dev/null; then
+    git -C "$LIB_DIR" fetch --quiet origin "$LIB_REF"
+  fi
+  git -C "$LIB_DIR" -c advice.detachedHead=false checkout --quiet "$LIB_REF"
+fi
+
+case "$SCOPE" in
+  sra)        POLICY_ARGS+=(-p "$SRA_POLICY") ;;
+  security)   POLICY_ARGS+=(-p "$LIB_DIR/policy/avmsec" -p "$LIB_DIR/policy/common" -p "$AVM_EXCEPTIONS") ;;
+  resiliency) POLICY_ARGS+=(-p "$LIB_DIR/policy/Azure-Proactive-Resiliency-Library-v2" -p "$LIB_DIR/policy/common") ;;
+  all)        POLICY_ARGS+=(-p "$SRA_POLICY" -p "$LIB_DIR/policy" -p "$AVM_EXCEPTIONS") ;;
+esac
+
+cd "$WORK_DIR"
+conftest test --all-namespaces --no-color "${POLICY_ARGS[@]}" tfplan.json
